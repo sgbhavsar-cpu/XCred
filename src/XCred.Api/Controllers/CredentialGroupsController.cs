@@ -18,7 +18,7 @@ namespace XCred.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/credential-groups")]
-public class CredentialGroupsController(AppDbContext db, IAuditService audit, VaultAccessService access) : ControllerBase
+public class CredentialGroupsController(AppDbContext db, IAuditService audit, VaultAccessService access, AutoShareService autoShare) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<ApiResponse<IEnumerable<CredentialGroupDto>>>> GetAll()
@@ -154,6 +154,8 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit, Va
             if (await db.Credentials.AnyAsync(c => c.CredentialGroupId == id && c.OwnerId != userId))
                 return Conflict(ApiResponse<CredentialGroupDto>.Fail("GROUP_IN_USE",
                     "This group can't be private because it holds credentials that belong to other users."));
+            // Going private also stops sharing the group; its owner can share it again on purpose.
+            db.ShareRules.RemoveRange(await db.ShareRules.Where(r => r.CredentialGroupId == id).ToListAsync());
         }
         else if (req.IsPrivate == false && group.IsPrivate && !Roles.CanMaintain(role))
             return StatusCode(403, ApiResponse<CredentialGroupDto>.Fail("FORBIDDEN", "Only an Admin or Maintainer can make a group public."));
@@ -163,6 +165,7 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit, Va
         group.Icon = string.IsNullOrWhiteSpace(req.Icon) ? group.Icon : req.Icon;
         group.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        Response.Headers[CredentialsController.AccessRemovedHeader] = (await autoShare.SyncAsync()).ToString();
         await audit.LogAsync(userId, AuditActions.CredentialGroupUpdated, "CredentialGroup", id, AuditName(group), GetIp());
 
         var count = await access.Visible(userId).CountAsync(c => c.CredentialGroupId == id);
@@ -191,10 +194,12 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit, Va
         await db.Credentials.IgnoreQueryFilters()
             .Where(c => c.CredentialGroupId == id)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.CredentialGroupId, (Guid?)null));
+        await db.ShareRules.Where(r => r.CredentialGroupId == id).ExecuteDeleteAsync();
 
         db.CredentialGroups.Remove(group);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        Response.Headers[CredentialsController.AccessRemovedHeader] = (await autoShare.SyncAsync()).ToString();
         await audit.LogAsync(userId, AuditActions.CredentialGroupDeleted, "CredentialGroup", id, AuditName(group), GetIp());
 
         return Ok(ApiResponse<string>.Ok("Credential group deleted."));

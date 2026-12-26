@@ -54,6 +54,7 @@ export default function CredentialSharesDialog({ credentialName, shares, onChang
     } finally { setBusy(null); }
   };
 
+  const manual = shares.filter(s => !s.isAutomatic);
   const who = (s: ShareInfo) => s.sharedWithUsername ?? s.sharedWithGroupName ?? 'Unknown';
 
   return createPortal(
@@ -86,6 +87,12 @@ export default function CredentialSharesDialog({ credentialName, shares, onChang
                   <span className="text-xs text-slate-400 shrink-0">since {formatDate(s.createdAt)}</span>
                 </div>
 
+                {s.isAutomatic ? (
+                  <p className="text-xs text-slate-500">
+                    Shared automatically{s.via && <> through <span className="font-medium text-slate-700">{s.via}</span></>}
+                    {s.expiresAt && <>, until {formatDate(s.expiresAt)}</>}. To end it, stop sharing that or move this credential out of it.
+                  </p>
+                ) : <>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <label className="flex items-center gap-1.5 text-xs text-slate-500">
                     <Clock className="w-3.5 h-3.5" /> Access ends
@@ -116,13 +123,14 @@ export default function CredentialSharesDialog({ credentialName, shares, onChang
                     <ShieldOff className="w-3.5 h-3.5" /> Stop sharing
                   </button>
                 </div>
+                </>}
               </div>
             );
           })}
         </div>
 
-        {shares.length > 1 && (
-          <button onClick={() => stop(shares, `Stop sharing "${credentialName}" with all ${shares.length} people? They lose access immediately.`)}
+        {manual.length > 1 && (
+          <button onClick={() => stop(manual, `Stop sharing "${credentialName}" with all ${manual.length} people? They lose access immediately${manual.length < shares.length ? ', except through a shared folder, group or team' : ''}.`)}
             disabled={busy !== null}
             className="w-full py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50 disabled:opacity-40">
             Stop sharing with everyone

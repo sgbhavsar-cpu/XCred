@@ -142,6 +142,7 @@ class _SharesSheetState extends ConsumerState<_SharesSheet> {
   Widget build(BuildContext context) {
     final shares = ref.watch(sharesByCredentialProvider).value?[widget.credentialId] ??
         const <SharedCredentialSummary>[];
+    final manual = [for (final s in shares) if (!s.isAutomatic) s];
     final hint = Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).hintColor);
 
     return Padding(
@@ -177,7 +178,7 @@ class _SharesSheetState extends ConsumerState<_SharesSheet> {
               shrinkWrap: true,
               children: [
                 for (final s in shares) _card(s, hint),
-                if (shares.length > 1)
+                if (manual.length > 1)
                   Padding(
                     padding: const EdgeInsets.only(top: 4, bottom: 4),
                     child: OutlinedButton.icon(
@@ -185,8 +186,8 @@ class _SharesSheetState extends ConsumerState<_SharesSheet> {
                       style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
                       onPressed: _busy
                           ? null
-                          : () => _stop(shares,
-                              'Stop sharing "${widget.credentialName}" with all ${shares.length} people? They lose access immediately.'),
+                          : () => _stop(manual,
+                              'Stop sharing "${widget.credentialName}" with all ${manual.length} people? They lose access immediately${manual.length < shares.length ? ', except through a shared folder, group or team' : ''}.'),
                       icon: const Icon(Icons.block, size: 18),
                       label: const Text('Stop sharing with everyone'),
                     ),
@@ -231,6 +232,14 @@ class _SharesSheetState extends ConsumerState<_SharesSheet> {
               ],
             ),
             const SizedBox(height: 6),
+            if (s.isAutomatic)
+              Text(
+                'Shared automatically${s.via == null ? '' : ' through ${s.via}'}'
+                '${s.expiresAt == null ? '' : ', until ${_fmt(s.expiresAt!)}'}. '
+                'To end it, stop sharing that or move this credential out of it.',
+                style: hint,
+              )
+            else ...[
             Row(
               children: [
                 Expanded(
@@ -281,6 +290,7 @@ class _SharesSheetState extends ConsumerState<_SharesSheet> {
                 ),
               ],
             ),
+            ],
           ],
         ),
       ),

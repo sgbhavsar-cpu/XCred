@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/api/error_messages.dart';
 import '../../core/models/credential_models.dart';
 import '../../core/models/folder_tag_models.dart';
+import '../../core/providers/auto_share_providers.dart';
 import '../../core/providers/core_providers.dart';
 import '../../core/providers/vault_providers.dart';
 import '../../core/vault/credential_csv.dart';
@@ -18,6 +19,7 @@ import '../../core/widgets/privacy.dart';
 import '../../core/widgets/selection_app_bar.dart';
 import '../../core/widgets/toolbar_icon_button.dart';
 import '../credentials/widgets/bulk_actions.dart';
+import '../credentials/widgets/scope_share_sheet.dart';
 import '../credentials/widgets/bulk_assign_sheet.dart';
 import '../credentials/widgets/credential_row.dart';
 import '../credentials/widgets/quick_create.dart';
@@ -99,26 +101,6 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
 
   Future<void> _createFolder() => showCreateFolderDialog(context, ref);
 
-  /// Shares every credential in the folder AND all its subfolders (not just what a search shows).
-  void _shareFolder(FolderNode folder, VaultState vault) {
-    final inTree = <String>{};
-    void collect(FolderNode f) {
-      inTree.add(f.id);
-      f.children.forEach(collect);
-    }
-    collect(folder);
-    final ids = [
-      for (final c in vault.credentials)
-        if (c.folderId != null && inTree.contains(c.folderId) && c.canManage) c.id
-    ];
-    if (ids.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This folder (and its subfolders) has no credentials you can share.')));
-      return;
-    }
-    showBulkShareSheet(context, credentialIds: ids, title: folder.name, onApplied: () {});
-  }
-
   Future<void> _renameFolder(FolderNode folder) async {
     final nameController = TextEditingController(text: folder.name);
     final newName = await showDialog<String>(
@@ -176,7 +158,8 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete Folder?'),
         content: Text('${folder.isPrivate ? '' : 'This folder is common to everyone. '}'
-            'Credentials inside will be moved to "No Folder" and its subfolders move up one level.'),
+            'Credentials inside will be moved to "No Folder" and its subfolders move up one level. '
+            '${folder.isPrivate ? 'They are then no longer private: a team you are in that shares everything will see them.' : 'If the folder is shared, that sharing ends.'}'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -380,11 +363,15 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
       if (activeFilter && !_folderSubtreeHasMatch(folder, byFolder)) continue;
       final members = byFolder[folder.id] ?? const <CredentialListItem>[];
       final isOpen = _expanded.contains(folder.id) || activeFilter;
+      final sharedWith = scopeSharedWith(ref.watch(shareRulesProvider).value, folder.id);
       widgets.add(ListTile(
         contentPadding: EdgeInsets.only(left: folderIndent(depth), right: 8),
         leading: const Icon(Icons.folder_outlined, color: Colors.amber),
         title: PrivacyTitle(folder.name, isPrivate: folder.isPrivate),
-        subtitle: Text(members.isEmpty ? 'Empty' : '${members.length} credentials'),
+        subtitle: Text([
+          members.isEmpty ? 'Empty' : '${members.length} credentials',
+          if (sharedWith.isNotEmpty) 'shared with ${sharedWith.join(', ')}',
+        ].join(' · ')),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -398,7 +385,11 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                     final saved = await context.push<bool>('/credentials/new?folderId=${folder.id}');
                     if (saved == true) _refresh();
                   case 'share':
-                    _shareFolder(folder, vault);
+                    showScopeShareSheet(context,
+                        isFolder: true,
+                        id: folder.id,
+                        name: folder.name,
+                        isPrivate: folder.isPrivate);
                   case 'rename':
                     _renameFolder(folder);
                   case 'privacy':
@@ -411,7 +402,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                 const PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Add credential'))),
                 const PopupMenuItem(
                     value: 'share',
-                    child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Share all in this folder'))),
+                    child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Share folder'))),
                 // Inside a private folder everything is private, so there is nothing to switch.
                 if (folder.canManage && folder.isOwner && !parentPrivate)
                   PopupMenuItem(

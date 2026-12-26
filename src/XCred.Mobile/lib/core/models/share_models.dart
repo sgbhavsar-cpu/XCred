@@ -50,6 +50,10 @@ class SharedCredentialSummary {
   final DateTime createdAt;
   final bool isRevoked;
 
+  /// Comes from a shared folder, group or team (named in [via]), so it can't be changed alone.
+  final bool isAutomatic;
+  final String? via;
+
   const SharedCredentialSummary({
     required this.id,
     required this.credentialId,
@@ -66,6 +70,8 @@ class SharedCredentialSummary {
     required this.untilChanged,
     required this.createdAt,
     required this.isRevoked,
+    this.isAutomatic = false,
+    this.via,
   });
 
   bool get isExpired => expiresAt != null && expiresAt!.isBefore(DateTime.now());
@@ -87,6 +93,82 @@ class SharedCredentialSummary {
         untilChanged: json['untilChanged'] as bool? ?? false,
         createdAt: DateTime.parse(json['createdAt'] as String),
         isRevoked: json['isRevoked'] as bool? ?? false,
+        isAutomatic: json['isAutomatic'] as bool? ?? false,
+        via: json['via'] as String?,
+      );
+}
+
+/// A folder or credential group shared as a whole, with one user or one team
+/// (ShareRulesController.cs).
+class ShareRule {
+  final String id;
+  final String? folderId;
+  final String? credentialGroupId;
+
+  /// The folder's or group's name.
+  final String name;
+  final String? username;
+  final String? teamId;
+  final String? teamName;
+  final DateTime? expiresAt;
+  final bool canManage;
+
+  const ShareRule({
+    required this.id,
+    this.folderId,
+    this.credentialGroupId,
+    required this.name,
+    this.username,
+    this.teamId,
+    this.teamName,
+    this.expiresAt,
+    this.canManage = true,
+  });
+
+  String get scopeId => folderId ?? credentialGroupId ?? '';
+  String get recipient => teamId != null ? 'team $teamName' : username ?? '?';
+  bool get isExpired => expiresAt != null && expiresAt!.isBefore(DateTime.now());
+
+  factory ShareRule.fromJson(Map<String, dynamic> json) => ShareRule(
+        id: json['id'] as String,
+        folderId: json['folderId'] as String?,
+        credentialGroupId: json['credentialGroupId'] as String?,
+        name: json['name'] as String? ?? '',
+        username: json['username'] as String?,
+        teamId: json['teamId'] as String?,
+        teamName: json['teamName'] as String?,
+        expiresAt: json['expiresAt'] == null ? null : DateTime.parse(json['expiresAt'] as String),
+        canManage: json['canManage'] as bool? ?? false,
+      );
+}
+
+/// One of our credentials whose key still has to be wrapped for [recipients].
+class PendingShare {
+  final String credentialId;
+  final String dataIv;
+  final String encryptedCredentialKey;
+  final List<({String userId, String username, String publicKey, String via})> recipients;
+
+  const PendingShare({
+    required this.credentialId,
+    required this.dataIv,
+    required this.encryptedCredentialKey,
+    required this.recipients,
+  });
+
+  factory PendingShare.fromJson(Map<String, dynamic> json) => PendingShare(
+        credentialId: json['credentialId'] as String,
+        dataIv: json['dataIv'] as String,
+        encryptedCredentialKey: json['encryptedCredentialKey'] as String,
+        recipients: [
+          for (final r in (json['recipients'] as List<dynamic>).cast<Map<String, dynamic>>())
+            (
+              userId: r['userId'] as String,
+              username: r['username'] as String,
+              publicKey: r['publicKey'] as String,
+              via: r['via'] as String,
+            ),
+        ],
       );
 }
 

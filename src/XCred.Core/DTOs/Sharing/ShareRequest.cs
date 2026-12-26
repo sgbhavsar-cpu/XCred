@@ -38,4 +38,8 @@ public class SharedCredentialDto
     public bool UntilChanged { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool IsRevoked { get; set; }
+    /// <summary>Comes from a shared folder, group or team, so it can't be changed on its own.</summary>
+    public bool IsAutomatic { get; set; }
+    /// <summary>For the owner's view of an automatic share: what it comes from.</summary>
+    public string? Via { get; set; }
 }

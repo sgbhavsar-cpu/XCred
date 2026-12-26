@@ -166,6 +166,23 @@ public class VaultAccessService(AppDbContext db)
             .Where(s => s.SharedWithUserId == userId && !s.IsRevoked)
             .ToListAsync();
         foreach (var share in incoming) Revoke(share);
+        // Otherwise reactivating them would bring shared folders and team access back.
+        db.GroupMembers.RemoveRange(await db.GroupMembers.Where(m => m.UserId == userId).ToListAsync());
+        db.ShareRules.RemoveRange(await db.ShareRules
+            .Where(r => r.SharedWithUserId == userId || (r.SharedById == userId && r.SharedWithUserId != null)).ToListAsync());
+
+        // Colleagues keep what they can open now, but the folder or team that gave it no longer covers
+        // these credentials: turn that access into ordinary shares.
+        var outgoing = await db.SharedCredentials
+            .Where(s => s.Credential.OwnerId == userId && !s.IsRevoked)
+            .ToListAsync();
+        foreach (var share in outgoing.Where(s => s.IsAutomatic))
+        {
+            if (outgoing.Any(s => !s.IsAutomatic && s.CredentialId == share.CredentialId
+                && s.SharedWithUserId == share.SharedWithUserId && (s.ExpiresAt == null || s.ExpiresAt > now)))
+                Revoke(share);
+            else share.IsAutomatic = false;
+        }
 
         var admins = await db.Users.AsNoTracking()
             .Where(u => u.Role == Roles.Admin && u.IsActive && u.IsApproved && u.Id != userId)
@@ -202,7 +219,7 @@ public class VaultAccessService(AppDbContext db)
         }
 
         return new OffboardResult(
-            incoming.Count(s => s.ExpiresAt == null || s.ExpiresAt > now), moved, owned.Count - moved);
+            incoming.Where(s => s.ExpiresAt == null || s.ExpiresAt > now).Select(s => s.CredentialId).Distinct().Count(), moved, owned.Count - moved);
 
         void Revoke(SharedCredential share)
         {

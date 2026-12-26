@@ -30,10 +30,11 @@ public class DashboardController(AppDbContext db, IAppSettingService settings) :
             .Select(gm => gm.GroupId)
             .ToListAsync();
 
-        var sharedWithMe = await db.SharedCredentials.CountAsync(s =>
+        var sharedWithMe = await db.SharedCredentials.Where(s =>
             !s.IsRevoked
             && (s.ExpiresAt == null || s.ExpiresAt > DateTime.UtcNow)
-            && (s.SharedWithUserId == userId || (s.SharedWithGroupId != null && myGroupIds.Contains(s.SharedWithGroupId.Value))));
+            && (s.SharedWithUserId == userId || (s.SharedWithGroupId != null && myGroupIds.Contains(s.SharedWithGroupId.Value))))
+            .Select(s => s.CredentialId).Distinct().CountAsync();
 
         var groupCount = myGroupIds.Count;
 

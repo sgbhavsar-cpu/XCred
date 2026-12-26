@@ -50,6 +50,6 @@ export function PrivacyButton({ item, onToggle }: { item: PrivacyInfo; onToggle:
 
 export function confirmPrivacyChange(kind: 'folder' | 'credential group', name: string, makePrivate: boolean): boolean {
   return confirm(makePrivate
-    ? `Make "${name}" private? Only you will see this ${kind}${kind === 'folder' ? ' and its subfolders' : ''}. Credentials you have already shared stay shared.`
-    : `Make "${name}" public? Everyone will see this ${kind}'s name. Its credentials stay visible only to you and the people you share them with.`);
+    ? `Make "${name}" private? Only you will see this ${kind}${kind === 'folder' ? ' and its subfolders' : ''}. Sharing the ${kind} as a whole stops, and so does access that comes from a team. Credentials you shared one by one stay shared.`
+    : `Make "${name}" public? Everyone will see this ${kind}'s name. Its credentials stay visible only to you, the people you share them with, and any team you are in that shares everything.`);
 }

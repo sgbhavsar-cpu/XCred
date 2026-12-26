@@ -15,8 +15,11 @@ namespace XCred.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/credentials")]
-public class CredentialsController(AppDbContext db, IAuditService audit, VaultAccessService access) : ControllerBase
+public class CredentialsController(AppDbContext db, IAuditService audit, VaultAccessService access, AutoShareService autoShare) : ControllerBase
 {
+    /// <summary>Tells the app how many people-and-credential pairs lost access through a move.</summary>
+    public const string AccessRemovedHeader = "X-Access-Removed";
+
     // Shared credentials are opt-in: older clients treat everything in this list as their own.
     [HttpGet]
     public async Task<ActionResult<ApiResponse<IEnumerable<CredentialDto>>>> GetAll([FromQuery] bool includeShared = false)
@@ -180,7 +183,9 @@ public class CredentialsController(AppDbContext db, IAuditService audit, VaultAc
 
         await access.PropagateDataChangeAsync([(cred, previousIv, keyUnchanged)], userId);
 
-        await db.SaveChangesAsync();
+        if (await autoShare.SaveMoveAsync(userId, role) is not { } accessRemoved)
+            return Conflict(ApiResponse<CredentialDto>.Fail("EXPOSES_OTHERS", AutoShareService.ExposesOthersMessage));
+        Response.Headers[AccessRemovedHeader] = accessRemoved.ToString();
         await audit.LogAsync(userId, AuditActions.CredentialUpdated, "Credential", id, cred.Type, GetIp());
 
         var updated = isOwner
@@ -212,7 +217,8 @@ public class CredentialsController(AppDbContext db, IAuditService audit, VaultAc
         if (req.UpdateCredentialGroup && !await CredentialGroupExistsAsync(req.CredentialGroupId, userId))
             return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found."));
 
-        var creds = await access.Editable(userId, await access.GetRoleAsync(userId))
+        var role = await access.GetRoleAsync(userId);
+        var creds = await access.Editable(userId, role)
             .Where(c => req.CredentialIds.Contains(c.Id))
             .ToListAsync();
 
@@ -240,7 +246,9 @@ public class CredentialsController(AppDbContext db, IAuditService audit, VaultAc
             cred.UpdatedById = userId;
         }
 
-        await db.SaveChangesAsync();
+        if (await autoShare.SaveMoveAsync(userId, role) is not { } accessRemoved)
+            return Conflict(ApiResponse<BulkAssignResultDto>.Fail("EXPOSES_OTHERS", AutoShareService.ExposesOthersMessage));
+        Response.Headers[AccessRemovedHeader] = accessRemoved.ToString();
 
         var what = string.Join(" and ", new[]
         {

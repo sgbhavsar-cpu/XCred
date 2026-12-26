@@ -17,7 +17,7 @@ namespace XCred.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/folders")]
-public class FoldersController(AppDbContext db, VaultAccessService access) : ControllerBase
+public class FoldersController(AppDbContext db, VaultAccessService access, AutoShareService autoShare) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<ApiResponse<IEnumerable<FolderDto>>>> GetAll()
@@ -126,12 +126,17 @@ public class FoldersController(AppDbContext db, VaultAccessService access) : Con
                 return StatusCode(403, ApiResponse<FolderDto>.Fail("FORBIDDEN", "Only the person who created this folder can make it private."));
 
             // Hiding a folder hides its whole subtree, so nothing in there may belong to anyone else.
-            var subtree = Subtree(folder, await db.Folders.ToListAsync());
+            var subtree = AutoShareService.Subtree(folder, await db.Folders.ToListAsync());
             var subtreeIds = subtree.Select(f => f.Id).ToList();
             if (subtree.Any(f => f.OwnerId != userId)
                 || await db.Credentials.AnyAsync(c => c.FolderId.HasValue && subtreeIds.Contains(c.FolderId.Value) && c.OwnerId != userId))
                 return Conflict(ApiResponse<FolderDto>.Fail("FOLDER_IN_USE",
                     "This folder can't be private because it holds folders or credentials that belong to other users."));
+
+            // Going private also stops sharing the folder; its owner can share it again on purpose.
+            var nowPrivate = subtree.Where(f => !f.IsPrivate).Select(f => f.Id).ToList();
+            db.ShareRules.RemoveRange(await db.ShareRules
+                .Where(r => r.FolderId.HasValue && nowPrivate.Contains(r.FolderId.Value)).ToListAsync());
 
             foreach (var f in subtree) f.IsPrivate = true;
         }
@@ -146,7 +151,9 @@ public class FoldersController(AppDbContext db, VaultAccessService access) : Con
         folder.Name = req.Name.Trim();
         folder.ParentFolderId = req.ParentFolderId;
         folder.SortOrder = req.SortOrder;
-        await db.SaveChangesAsync();
+        if (await autoShare.SaveMoveAsync(userId, role) is not { } accessRemoved)
+            return Conflict(ApiResponse<FolderDto>.Fail("EXPOSES_OTHERS", AutoShareService.ExposesOthersMessage));
+        Response.Headers[CredentialsController.AccessRemovedHeader] = accessRemoved.ToString();
 
         return Ok(ApiResponse<FolderDto>.Ok(MapToDto(folder, [], [], role, userId)));
     }
@@ -177,22 +184,13 @@ public class FoldersController(AppDbContext db, VaultAccessService access) : Con
         await db.Folders
             .Where(f => f.ParentFolderId == id)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.ParentFolderId, folder.ParentFolderId));
+        await db.ShareRules.Where(r => r.FolderId == id).ExecuteDeleteAsync();
 
         db.Folders.Remove(folder);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        Response.Headers[CredentialsController.AccessRemovedHeader] = (await autoShare.SyncAsync()).ToString();
         return Ok(ApiResponse<string>.Ok("Folder deleted."));
-    }
-
-    /// <summary>The folder and everything below it.</summary>
-    private static List<Folder> Subtree(Folder root, List<Folder> all)
-    {
-        var childrenOf = all.ToLookup(f => f.ParentFolderId);
-        var result = new List<Folder> { root };
-        var seen = new HashSet<Guid> { root.Id }; // defensive: survives a cycle in old data
-        for (var i = 0; i < result.Count; i++)
-            result.AddRange(childrenOf[result[i].Id].Where(c => seen.Add(c.Id)));
-        return result;
     }
 
     private static FolderDto MapToDto(Folder f, List<Folder> all, Dictionary<Guid, int> credCounts, string role, Guid userId) => new()

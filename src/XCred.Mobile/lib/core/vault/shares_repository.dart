@@ -56,6 +56,51 @@ class SharesRepository {
     );
   }
 
+  /// Folders and credential groups shared as a whole: ours, and those of teams we may see.
+  Future<List<ShareRule>> getRules() async {
+    final data =
+        await _api.get<List<dynamic>>('/api/share-rules', (json) => json as List<dynamic>);
+    return data.map((e) => ShareRule.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  /// One of [folderId]/[credentialGroupId] and one of [userId]/[teamId]. Sharing again with the
+  /// same user or team changes the end date.
+  Future<void> createRule({
+    String? folderId,
+    String? credentialGroupId,
+    String? userId,
+    String? teamId,
+    DateTime? expiresAt,
+  }) =>
+      _api.post<Map<String, dynamic>>(
+        '/api/share-rules',
+        (json) => json as Map<String, dynamic>,
+        data: {
+          'folderId': folderId,
+          'credentialGroupId': credentialGroupId,
+          'userId': userId,
+          'teamId': teamId,
+          'expiresAt': expiresAt?.toIso8601String(),
+        },
+      );
+
+  /// Returns how many credentials the user can still open in another way.
+  Future<int> removeRule(String ruleId) async {
+    final data = await _api.delete<Map<String, dynamic>>(
+        '/api/share-rules/$ruleId', (json) => json as Map<String, dynamic>);
+    return data['stillShared'] as int? ?? 0;
+  }
+
+  /// What our app still has to share, see auto_share_providers.dart.
+  Future<List<PendingShare>> getPending() async {
+    final data = await _api.get<List<dynamic>>(
+        '/api/shares/automatic/pending', (json) => json as List<dynamic>);
+    return data.map((e) => PendingShare.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> completeAutomatic(List<Map<String, dynamic>> items) =>
+      _api.post<int>('/api/shares/automatic', identityFromData<int>, data: {'items': items});
+
   /// Only the credential owner (or a global Admin) can revoke — SharesController.cs's
   /// `Revoke` returns 403 otherwise. A soft delete server-side (`IsRevoked` flag), not
   /// removed, so it still shows up (dimmed) in "Shared By Me".

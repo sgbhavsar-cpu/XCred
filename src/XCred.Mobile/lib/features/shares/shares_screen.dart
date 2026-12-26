@@ -210,12 +210,13 @@ class _SharedByMeActiveCard extends ConsumerWidget {
                   : 'Shared with ${s.sharedWithGroupName ?? 'a team'}',
               style: const TextStyle(fontSize: 12),
             ),
+            if (s.via != null) Text('Through ${s.via}', style: const TextStyle(fontSize: 12)),
             if (s.expiresAt != null)
               Text('Expires ${_formatDate(s.expiresAt!)}', style: const TextStyle(fontSize: 12)),
           ],
         ),
-        isThreeLine: s.expiresAt != null,
-        trailing: IconButton(
+        isThreeLine: s.expiresAt != null || s.via != null,
+        trailing: s.isAutomatic ? null : IconButton(
           icon: const Icon(Icons.remove_circle_outline),
           tooltip: 'Revoke',
           onPressed: () => _revoke(context, ref),

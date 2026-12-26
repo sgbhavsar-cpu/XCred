@@ -26,6 +26,8 @@ public class SharedCredential
 
     public DateTime? ExpiresAt { get; set; }
     public bool UntilChanged { get; set; } = false;
+    // Follows from a shared folder, group or team instead of being made by hand (see AutoShareService).
+    public bool IsAutomatic { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public bool IsRevoked { get; set; } = false;

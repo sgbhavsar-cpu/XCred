@@ -10,6 +10,10 @@ api.interceptors.request.use(config => {
   return config;
 });
 
+/** Fired after any change that can alter who should have access to what (see AutomaticShares). */
+export const VAULT_CHANGED = 'xcred:vault-changed';
+const AFFECTS_SHARING = /^\/(credentials|folders|credential-groups|groups|share-rules)(\/|$)/;
+
 let isRefreshing = false;
 let failedQueue: Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
 
@@ -19,7 +23,15 @@ const processQueue = (error: unknown, token: string | null = null) => {
 };
 
 api.interceptors.response.use(
-  res => res,
+  res => {
+    const { method, url = '' } = res.config;
+    if (method !== 'get' && AFFECTS_SHARING.test(url) && !/\/(copy|attachments)(\/|$)/.test(url)) {
+      window.dispatchEvent(new CustomEvent(VAULT_CHANGED, {
+        detail: { accessRemoved: Number(res.headers['x-access-removed'] ?? 0) },
+      }));
+    }
+    return res;
+  },
   async error => {
     const original = error.config;
     if (error.response?.status === 401 && !original._retry) {

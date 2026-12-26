@@ -343,6 +343,9 @@ namespace XCred.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("SharesEverything")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.ToTable("Groups");
@@ -405,6 +408,48 @@ namespace XCred.Infrastructure.Data.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("XCred.Core.Entities.ShareRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CredentialGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("FolderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SharedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SharedWithUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("TeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialGroupId");
+
+                    b.HasIndex("FolderId");
+
+                    b.HasIndex("SharedById");
+
+                    b.HasIndex("SharedWithUserId");
+
+                    b.HasIndex("TeamId");
+
+                    b.ToTable("ShareRules");
+                });
+
             modelBuilder.Entity("XCred.Core.Entities.SharedCredential", b =>
                 {
                     b.Property<Guid>("Id")
@@ -431,6 +476,9 @@ namespace XCred.Infrastructure.Data.Migrations
 
                     b.Property<DateTime?>("ExpiresAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsAutomatic")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsRevoked")
                         .HasColumnType("bit");
@@ -701,6 +749,45 @@ namespace XCred.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("XCred.Core.Entities.ShareRule", b =>
+                {
+                    b.HasOne("XCred.Core.Entities.CredentialGroup", "CredentialGroup")
+                        .WithMany()
+                        .HasForeignKey("CredentialGroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("XCred.Core.Entities.Folder", "Folder")
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("XCred.Core.Entities.User", "SharedBy")
+                        .WithMany()
+                        .HasForeignKey("SharedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("XCred.Core.Entities.User", "SharedWithUser")
+                        .WithMany()
+                        .HasForeignKey("SharedWithUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("XCred.Core.Entities.Group", "Team")
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CredentialGroup");
+
+                    b.Navigation("Folder");
+
+                    b.Navigation("SharedBy");
+
+                    b.Navigation("SharedWithUser");
+
+                    b.Navigation("Team");
                 });
 
             modelBuilder.Entity("XCred.Core.Entities.SharedCredential", b =>

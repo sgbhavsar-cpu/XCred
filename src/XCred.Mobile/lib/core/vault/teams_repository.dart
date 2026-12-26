@@ -7,8 +7,7 @@ class TeamsRepository {
   TeamsRepository(this._api);
   final ApiClient _api;
 
-  /// Only teams the caller is a member of — there is no "browse all teams" even for a
-  /// global Admin (GroupsController.cs's `GetAll` scopes strictly by membership).
+  /// The teams the caller is in; for a global Admin, who decides what teams share, all of them.
   Future<List<TeamSummary>> getAll() async {
     final data = await _api.get<List<dynamic>>('/api/groups', (json) => json as List<dynamic>);
     return data.map((e) => TeamSummary.fromJson(e as Map<String, dynamic>)).toList();
@@ -41,6 +40,13 @@ class TeamsRepository {
       identityFromData<String>,
     );
   }
+
+  /// Global Admin only: whether members share all their non-private credentials.
+  Future<void> setSharesEverything(String teamId, bool on) => _api.put<int>(
+        '/api/groups/$teamId/sharing',
+        identityFromData<int>,
+        data: {'sharesEverything': on},
+      );
 
   /// Same authorization as [addMember], **except** removing yourself ("leave team") is
   /// always allowed regardless of role.

@@ -35,6 +35,12 @@ class TeamSummary {
   final DateTime createdAt;
   final List<TeamMember> members;
 
+  /// Members see each other's credentials, except those in a private folder or group.
+  final bool sharesEverything;
+
+  /// While a team shares anything, only an Admin may add members.
+  final bool canAddMembers;
+
   const TeamSummary({
     required this.id,
     required this.name,
@@ -43,6 +49,8 @@ class TeamSummary {
     required this.myRole,
     required this.createdAt,
     this.members = const [],
+    this.sharesEverything = false,
+    this.canAddMembers = false,
   });
 
   /// Team-scoped admin — distinct from the global user role (AuthSession.role). Gates
@@ -56,7 +64,10 @@ class TeamSummary {
         name: json['name'] as String,
         description: json['description'] as String?,
         memberCount: json['memberCount'] as int? ?? 0,
+        // Empty for an Admin looking at a team they aren't in.
         myRole: json['myRole'] as String? ?? 'Member',
+        sharesEverything: json['sharesEverything'] as bool? ?? false,
+        canAddMembers: json['canAddMembers'] as bool? ?? json['myRole'] == 'Admin',
         createdAt: DateTime.parse(json['createdAt'] as String),
         members: ((json['members'] as List<dynamic>?) ?? [])
             .map((m) => TeamMember.fromJson(m as Map<String, dynamic>))

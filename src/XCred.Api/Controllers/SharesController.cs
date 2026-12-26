@@ -15,7 +15,7 @@ namespace XCred.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/shares")]
-public class SharesController(AppDbContext db, IAuditService audit, IEmailService email, VaultAccessService access) : ControllerBase
+public class SharesController(AppDbContext db, IAuditService audit, IEmailService email, VaultAccessService access, AutoShareService autoShare) : ControllerBase
 {
     [HttpGet("shared-with-me")]
     public async Task<ActionResult<ApiResponse<IEnumerable<SharedCredentialDto>>>> GetSharedWithMe()
@@ -37,7 +37,10 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
                 && (s.SharedWithUserId == userId || (s.SharedWithGroupId != null && myGroupIds.Contains(s.SharedWithGroupId.Value))))
             .ToListAsync();
 
-        return Ok(ApiResponse<IEnumerable<SharedCredentialDto>>.Ok(shares.Select(MapToDto)));
+        // The same credential can reach someone both by hand and automatically: list it once.
+        var once = shares.GroupBy(s => s.CredentialId)
+            .Select(g => g.OrderBy(s => s.DataIv != s.Credential.DataIv).ThenBy(s => s.IsAutomatic).First());
+        return Ok(ApiResponse<IEnumerable<SharedCredentialDto>>.Ok(once.Select(MapToDto)));
     }
 
     [HttpGet("shared-by-me")]
@@ -55,7 +58,31 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
             .Where(s => (s.SharedById == userId || s.Credential.OwnerId == userId) && !s.IsRevoked)
             .ToListAsync();
 
-        return Ok(ApiResponse<IEnumerable<SharedCredentialDto>>.Ok(shares.Select(MapToDto)));
+        var grants = shares.Any(s => s.IsAutomatic) ? await autoShare.GrantsAsync() : [];
+        return Ok(ApiResponse<IEnumerable<SharedCredentialDto>>.Ok(shares.Select(s =>
+        {
+            var dto = MapToDto(s);
+            if (s.IsAutomatic) dto.Via = grants.GetValueOrDefault((s.CredentialId, s.SharedWithUserId!.Value))?.Via;
+            return dto;
+        })));
+    }
+
+    /// <summary>The caller's credentials that a shared folder, group or team should give people access
+    /// to, but whose keys the caller's app has not wrapped for them yet.</summary>
+    [HttpGet("automatic/pending")]
+    public async Task<ActionResult<ApiResponse<List<PendingShareDto>>>> GetPending() =>
+        Ok(ApiResponse<List<PendingShareDto>>.Ok(await autoShare.PendingAsync(GetUserId())));
+
+    /// <summary>The keys the caller's app wrapped for the people listed by <see cref="GetPending"/>.</summary>
+    [HttpPost("automatic")]
+    public async Task<ActionResult<ApiResponse<int>>> Complete([FromBody] CompleteSharesRequest req)
+    {
+        var userId = GetUserId();
+        var stored = await autoShare.CompleteAsync(userId, req.Items);
+        if (stored.Count > 0)
+            await audit.LogAsync(userId, AuditActions.SharedAutomatically, "SharedCredential", null,
+                $"{stored.Select(s => s.CredentialId).Distinct().Count()} credential(s) with {stored.Select(s => s.UserId).Distinct().Count()} user(s)", GetIp());
+        return Ok(ApiResponse<int>.Ok(stored.Count));
     }
 
     [HttpPost("credential/{credentialId:guid}")]
@@ -89,7 +116,7 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
             var existing = await db.SharedCredentials
                 .Include(s => s.SharedBy).Include(s => s.SharedWithUser).Include(s => s.SharedWithGroup).Include(s => s.Credential)
                 .FirstOrDefaultAsync(s => s.CredentialId == credentialId
-                    && s.SharedWithUserId == req.SharedWithUserId && !s.IsRevoked);
+                    && s.SharedWithUserId == req.SharedWithUserId && !s.IsRevoked && !s.IsAutomatic);
             if (existing != null)
             {
                 existing.EncryptedData = req.EncryptedData;
@@ -147,6 +174,7 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
 
         if (share == null) return NotFound(ApiResponse<SharedCredentialDto>.Fail("NOT_FOUND", "Share not found."));
         if (share.Credential.OwnerId != userId && !User.IsInRole(Roles.Admin)) return Forbid();
+        if (share.IsAutomatic) return Conflict(ApiResponse<SharedCredentialDto>.Fail("AUTOMATIC_SHARE", AutomaticMessage));
         if (share.IsRevoked) return BadRequest(ApiResponse<SharedCredentialDto>.Fail("REVOKED", "This share has already been stopped."));
 
         share.ExpiresAt = req.ExpiresAt;
@@ -171,6 +199,7 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
         // Only the credential owner or an admin can revoke
         if (share.Credential.OwnerId != userId && !User.IsInRole(Roles.Admin))
             return Forbid();
+        if (share.IsAutomatic) return Conflict(ApiResponse<string>.Fail("AUTOMATIC_SHARE", AutomaticMessage));
 
         share.IsRevoked = true;
         share.RevokedAt = DateTime.UtcNow;
@@ -182,6 +211,9 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
 
         return Ok(ApiResponse<string>.Ok("Share revoked."));
     }
+
+    private const string AutomaticMessage =
+        "This access comes from a shared folder, group or team. Stop sharing that, or move the credential out of it.";
 
     private static SharedCredentialDto MapToDto(SharedCredential s) => new()
     {
@@ -199,7 +231,8 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
         ExpiresAt = s.ExpiresAt,
         UntilChanged = s.UntilChanged,
         CreatedAt = s.CreatedAt,
-        IsRevoked = s.IsRevoked
+        IsRevoked = s.IsRevoked,
+        IsAutomatic = s.IsAutomatic
     };
 
     private Guid GetUserId() =>

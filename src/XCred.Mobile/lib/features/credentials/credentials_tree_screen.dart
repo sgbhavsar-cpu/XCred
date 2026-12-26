@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/error_messages.dart';
 import '../../core/models/credential_models.dart';
+import '../../core/providers/auto_share_providers.dart';
 import '../../core/providers/core_providers.dart';
 import '../../core/providers/sync_providers.dart';
 import '../../core/providers/vault_providers.dart';
@@ -22,6 +23,7 @@ import '../../core/widgets/option_picker.dart';
 import '../../core/widgets/selection_app_bar.dart';
 import '../../core/widgets/toolbar_icon_button.dart';
 import 'widgets/bulk_actions.dart';
+import 'widgets/scope_share_sheet.dart';
 import 'widgets/bulk_assign_sheet.dart';
 import 'widgets/credential_row.dart';
 import 'widgets/quick_create.dart';
@@ -123,18 +125,6 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
   }
 
   Future<void> _createGroup() => showCreateGroupDialog(context, ref);
-
-  /// Shares every credential in the group (all of them, not just the ones the current search shows).
-  void _shareGroup(CredentialGroupSummary group, List<CredentialListItem> visibleMembers) {
-    final all = ref.read(vaultProvider).value?.credentials ?? const <CredentialListItem>[];
-    final ids = [for (final c in all) if (c.credentialGroupId == group.id && c.canManage) c.id];
-    if (ids.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('This group has no credentials you can share.')));
-      return;
-    }
-    showBulkShareSheet(context, credentialIds: ids, title: group.name, onApplied: () {});
-  }
 
   Future<void> _deleteGroup(CredentialGroupSummary group) async {
     final confirmed = await showDialog<bool>(
@@ -370,11 +360,13 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
   ) {
     final members = byGroup[group.id] ?? const <CredentialListItem>[];
     final isOpen = _expanded.contains(group.id) || activeFilter;
+    final sharedWith = scopeSharedWith(ref.watch(shareRulesProvider).value, group.id);
     return [
       ListTile(
         leading: Text(group.icon, style: const TextStyle(fontSize: 22)),
         title: PrivacyTitle(group.name, isPrivate: group.isPrivate),
-        subtitle: Text('${members.length} credential${members.length == 1 ? '' : 's'}'),
+        subtitle: Text('${members.length} credential${members.length == 1 ? '' : 's'}'
+            '${sharedWith.isEmpty ? '' : ' · shared with ${sharedWith.join(', ')}'}'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -388,7 +380,11 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
                     final saved = await context.push<bool>('/credentials/new?groupId=${group.id}');
                     if (saved == true) _refresh();
                   case 'share':
-                    _shareGroup(group, members);
+                    showScopeShareSheet(context,
+                        isFolder: false,
+                        id: group.id,
+                        name: group.name,
+                        isPrivate: group.isPrivate);
                   case 'manage':
                     await context.push('/credential-groups/${group.id}');
                     _refresh();
@@ -400,7 +396,7 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
                 const PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Add credential'))),
                 const PopupMenuItem(
                     value: 'share',
-                    child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Share all in this group'))),
+                    child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Share group'))),
                 PopupMenuItem(
                     value: 'manage',
                     child: ListTile(

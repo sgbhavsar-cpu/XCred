@@ -17,6 +17,8 @@ import SelectAllButton from '@/components/SelectAllButton';
 import ToolbarIconButton from '@/components/ToolbarIconButton';
 import SearchInput from '@/components/SearchInput';
 import ScopeShareModal from '@/components/ScopeShareModal';
+import type { ShareScope } from '@/components/ScopeShareModal';
+import { useShareRules } from '@/hooks/useShareRules';
 import { useCredentialShares } from '@/hooks/useCredentialShares';
 import Select from '@/components/Select';
 import { CREDENTIAL_TYPES } from '@/lib/vault';
@@ -45,7 +47,8 @@ export default function CredentialsPage() {
   const { viewMode, setViewMode } = useViewMode();
   const shares = useCredentialShares(decrypted);
   const sharedNames = (id: string) => shares.activeFor(id).map(s => s.sharedWithUsername ?? s.sharedWithGroupName ?? '?');
-  const [shareScope, setShareScope] = useState<{ title: string; ids: string[] } | null>(null);
+  const shareRules = useShareRules();
+  const [shareScope, setShareScope] = useState<ShareScope | null>(null);
 
   // URL-driven context filters (linked from Folders/Tags pages)
   const folderFilter = searchParams.get('folder');
@@ -230,7 +233,7 @@ export default function CredentialsPage() {
     if (!confirmPrivacyChange('credential group', group.name, !group.isPrivate)) return;
     try {
       await api.put(`/credential-groups/${group.id}`, { name: group.name, icon: group.icon, isPrivate: !group.isPrivate });
-      await fetchGroups();
+      await Promise.all([fetchGroups(), shareRules.reload()]);
       toast.success(group.isPrivate ? 'Credential group is now public.' : 'Credential group is now private.');
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to update the credential group.')); }
   };
@@ -238,19 +241,16 @@ export default function CredentialsPage() {
   const deleteGroup = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     const scope = groups.find(g => g.id === id)?.isPrivate ? '' : ' for everyone';
-    if (!confirm(`Delete this credential group${scope}? Its credentials will not be deleted, just unlinked.`)) return;
+    if (!confirm(`Delete this credential group${scope}? Its credentials will not be deleted, just unlinked. If the group is shared, that sharing ends.`)) return;
     try {
       await api.delete(`/credential-groups/${id}`);
-      await fetchGroups();
+      await Promise.all([fetchGroups(), shareRules.reload()]);
       toast.success('Credential group deleted.');
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to delete credential group.')); }
   };
 
-  const shareGroup = (group: CredGroup) => {
-    const ids = credentials.filter(c => c.canManage && c.credentialGroupId === group.id).map(c => c.id);
-    if (ids.length === 0) { toast.error('This group has no credentials you can share.'); return; }
-    setShareScope({ title: group.name, ids });
-  };
+  const shareGroup = (group: CredGroup) =>
+    setShareScope({ kind: 'group', id: group.id, name: group.name, isPrivate: group.isPrivate });
 
   const totalVisible = filtered.length;
   const nothingAtAll = credentials.length === 0 && groups.length === 0;
@@ -432,7 +432,8 @@ export default function CredentialsPage() {
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                       <button onClick={e => { e.stopPropagation(); shareGroup(group); }} data-testid="share-group"
-                        className="p-1.5 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors" title="Share every credential in this group">
+                        className={cn('p-1.5 rounded hover:bg-indigo-50 hover:text-indigo-600 transition-colors', shareRules.sharedWith(group.id).length > 0 ? 'text-indigo-600' : 'text-slate-400')}
+                        title={shareRules.sharedWith(group.id).length > 0 ? `Group shared with ${shareRules.sharedWith(group.id).join(', ')}` : 'Share this group'}>
                         <Share2 className="w-3.5 h-3.5" />
                       </button>
                       <button onClick={e => { e.stopPropagation(); navigate(`/credential-groups/${group.id}`); }}
@@ -518,8 +519,8 @@ export default function CredentialsPage() {
 
       {shares.dialog}
       {shareScope && (
-        <ScopeShareModal title={shareScope.title} ids={shareScope.ids} bulkShare={bulkShare}
-          onDone={shares.reload} onClose={() => setShareScope(null)} />
+        <ScopeShareModal scope={shareScope} rules={shareRules.rules}
+          onChanged={async () => { await Promise.all([shareRules.reload(), shares.reload()]); }} onClose={() => setShareScope(null)} />
       )}
     </div>
   );

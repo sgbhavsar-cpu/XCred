@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '@/api/client';
 import CredentialSharesDialog from '@/components/CredentialSharesDialog';
+import { SHARES_CHANGED } from '@/lib/autoShare';
 import { credentialTypeLabel } from '@/lib/utils';
 import type { DecryptedCredentialMeta } from '@/hooks/useDecryptedCredentials';
 
@@ -14,6 +15,9 @@ export interface ShareInfo {
   expiresAt?: string | null;
   untilChanged: boolean;
   createdAt: string;
+  /** Comes from a shared folder, group or team (named in `via`), so it can't be changed here. */
+  isAutomatic: boolean;
+  via?: string | null;
 }
 
 /** The credentials *I* have shared out (GET /shares/shared-by-me), indexed per credential so list
@@ -30,7 +34,11 @@ export function useCredentialShares(decrypted: Map<string, DecryptedCredentialMe
     } catch { /* the icon just doesn't show; the Shared page reports load failures */ }
   }, []);
 
-  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => {
+    reload();
+    window.addEventListener(SHARES_CHANGED, reload);
+    return () => window.removeEventListener(SHARES_CHANGED, reload);
+  }, [reload]);
 
   const live = (s: ShareInfo) => !s.expiresAt || new Date(s.expiresAt) > new Date();
   const forCredential = (id: string) => shares.filter(s => s.credentialId === id);

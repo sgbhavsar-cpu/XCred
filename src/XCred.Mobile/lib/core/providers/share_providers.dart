@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/credential_models.dart';
 import '../models/share_models.dart';
 import '../vault/credential_type_meta.dart';
 import '../vault/shares_repository.dart';
@@ -73,7 +74,19 @@ Future<List<SharedItem>> _decorateSharedByMe(Ref ref, List<SharedCredentialSumma
   final crypto = ref.read(cryptoServiceProvider);
   final credentialRepo = ref.read(credentialRepositoryProvider);
   final items = <SharedItem>[];
+  // One credential can be shared with a whole team: work out its name once. The vault, when it is
+  // loaded, already has it.
+  final names = <String, String>{
+    for (final e in (ref.exists(vaultProvider) ? ref.read(vaultProvider).value?.decrypted.entries : null) ??
+        const <MapEntry<String, DecryptedCredentialMeta>>[])
+      e.key: e.value.name,
+  };
   for (final s in shares) {
+    final known = names[s.credentialId];
+    if (known != null) {
+      items.add(SharedItem(share: s, name: known));
+      continue;
+    }
     try {
       final owned = await credentialRepo.getById(s.credentialId);
       if (owned == null) {
@@ -87,10 +100,9 @@ Future<List<SharedItem>> _decorateSharedByMe(Ref ref, List<SharedCredentialSumma
         privateKey: session.privateKey,
       );
       final name = fields['name'] as String?;
-      items.add(SharedItem(
-        share: s,
-        name: (name != null && name.isNotEmpty) ? name : credentialTypeLabel(s.credentialType),
-      ));
+      final shown = (name != null && name.isNotEmpty) ? name : credentialTypeLabel(s.credentialType);
+      names[s.credentialId] = shown;
+      items.add(SharedItem(share: s, name: shown));
     } catch (_) {
       items.add(_fallback(s));
     }

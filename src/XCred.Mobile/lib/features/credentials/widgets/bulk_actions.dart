@@ -78,23 +78,19 @@ Future<void> showBulkShareSheet(
   BuildContext context, {
   required List<String> credentialIds,
   required VoidCallback onApplied,
-  /// Names the folder / credential group being shared ("Share 4 credentials from <title>").
-  String? title,
 }) {
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) =>
-        _BulkShareSheet(credentialIds: credentialIds, onApplied: onApplied, title: title),
+    builder: (context) => _BulkShareSheet(credentialIds: credentialIds, onApplied: onApplied),
   );
 }
 
 class _BulkShareSheet extends ConsumerStatefulWidget {
-  const _BulkShareSheet({required this.credentialIds, required this.onApplied, this.title});
+  const _BulkShareSheet({required this.credentialIds, required this.onApplied});
   final List<String> credentialIds;
   final VoidCallback onApplied;
-  final String? title;
 
   @override
   ConsumerState<_BulkShareSheet> createState() => _BulkShareSheetState();
@@ -167,7 +163,7 @@ class _BulkShareSheetState extends ConsumerState<_BulkShareSheet> {
           Row(
             children: [
               Expanded(
-                child: Text('Share ${_plural(count)}${widget.title == null ? '' : ' from ${widget.title}'}',
+                child: Text('Share ${_plural(count)}',
                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
               ),
               IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),

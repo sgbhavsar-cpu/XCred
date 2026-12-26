@@ -38,7 +38,8 @@ XCred is a web-based, zero-knowledge credential vault for organizations. It allo
 - Deactivating a user removes everything shared with them (reactivating does not restore it). Each
   credential they own moves to the longest-standing active admin it is already shared with. Because
   of the zero-knowledge encryption, one that no admin can open stays with the deactivated user.
-  Other people's access to those credentials does not change.
+  Other people's access to those credentials does not change: what they had through a team or a
+  shared folder becomes an ordinary share. The user also leaves all teams.
 
 ### 3.2 Roles
 | Role  | Common folders & credential groups | Credentials shared with them | Other |
@@ -152,6 +153,8 @@ built-in schema, so the type list above is a floor, not a ceiling.
   they see it then, not even an Admin does.
   - Everything inside a private folder is private. A folder can't be made private while it holds
     folders or credentials belonging to other users. Making it public leaves its subfolders private.
+  - Making a folder private ends sharing it as a whole (§7.3). Its creator can still share it with
+    a user afterwards, but not with a team.
   - A credential shared from a private folder reaches the recipient as unfiled; they can't move it.
   - Private folder and group names are still plaintext in the database and in an Admin's full
     system backup; the audit log shows "(private group)" instead of the name.
@@ -168,9 +171,11 @@ built-in schema, so the type list above is a floor, not a ceiling.
   the UI (nav item, page headings) starting in v1.1 purely to avoid being confused with the
   new, unrelated **Credential Groups** concept in §5.4. No route, entity, or API name changed.
 - Teams have a team admin who manages membership.
-- Teams can own **shared collections** of credentials.
-- Members of a team automatically have access to the team's shared credentials.
-- Team membership is managed by the team admin or the application admin.
+- What a team shares is decided by an application Admin only (§7.3): a folder or credential group,
+  or, with the team setting **"Members share all non-private credentials"** (off by default),
+  everything its members own outside private folders and groups, unfiled credentials included.
+- Team membership is managed by the team admin or the application Admin. While the team shares
+  anything, only an application Admin can add members; the team admin can still remove them.
 
 ### 5.4 Credential Groups
 
@@ -192,8 +197,7 @@ Tag loosely tying them together.
   can be set at the same time. Folder answers "where do I file this"; Credential Group answers
   "which real-world account/entity does this belong to." A credential can belong to at most
   one Credential Group at a time (not nested; flat membership).
-- Credential Groups are **not** a new sharing mechanism in v1.1 — sharing continues to happen
-  per-credential (§7) or per-Team (§5.3). Group-level sharing is a candidate for a future version.
+- A Credential Group can be shared as a whole, with the same rules as a folder (§7.3).
 
 ---
 
@@ -264,7 +268,7 @@ To enable sharing without exposing the master key:
 ## 7. Credential Sharing
 
 ### 7.1 Individual Sharing
-- A user can share any credential they own with another specific user or a group.
+- A user can share any credential they own with another specific user.
 - Share options:
   - **Permission:** follows the recipient's role (§3.2): Read-only views, Maintainer also edits,
     Admin also shares and deletes
@@ -274,8 +278,6 @@ To enable sharing without exposing the master key:
 - The credential appears for the recipient in its common folder / credential group.
 - An edit by anyone allowed to make it reaches the owner and all other recipients. An edit based
   on an outdated copy is refused rather than overwriting the newer one.
-- Sharing a folder or credential group shares the credentials in it at that moment; ones added
-  later have to be shared separately.
 
 ### 7.2 Revocation
 - Owner can revoke any share at any time.
@@ -283,9 +285,23 @@ To enable sharing without exposing the master key:
 - If "Until Changed" is selected, modifying the credential removes access for all such share recipients
   (except the one who made the change).
 
-### 7.3 Group Sharing
-- Credentials added to a group collection are accessible to all group members.
-- Group admins control which credentials are in the group collection.
+### 7.3 Sharing Folders, Credential Groups and Teams
+- **With a user:** anyone can share a folder (with its subfolders) or credential group. It covers
+  only the sharer's own credentials in it, now and later; other people's stay hidden.
+- **With a team:** only an Admin can start or stop it. It works both ways: every member sees all
+  members' credentials in it, now and later.
+- Private subfolders are left out. An end date is possible; "Until Changed" is for single
+  credentials only. Rights follow each recipient's role (§3.2).
+- Moving a credential in or out, or joining or leaving the team, changes access to match. A move by
+  a non-Admin that would show other people's credentials to someone new is refused.
+- Stopping a folder or group share with a user removes everything of the sharer's in it from that
+  user, including credentials shared one by one. Only access through a team or another shared
+  folder or group stays.
+- Access that comes from a folder, group or team can't be edited or revoked per credential.
+- The server can't share a credential by itself (§6.1): only the owner's app can encrypt its key for
+  a new recipient. So each owner's credentials are shared when their app is next unlocked, and the
+  app tells them.
+- Shares made before this feature stay as they were; share the folder again to include new ones.
 
 ---
 
@@ -528,9 +544,10 @@ existing SQL-Server-backed installer continues to work unchanged.
 - `CredentialTags` — credential_id, tag_id
 - `CredentialAttachments` — id, credential_id, filename_encrypted, data_encrypted, iv, size, mime_type_encrypted
 - `CredentialCustomFields` — id, credential_id, label_encrypted, value_encrypted, field_type
-- `Groups` — id, name, description, created_by
+- `Groups` — id, name, description, created_by, shares_everything
 - `GroupMembers` — group_id, user_id, role (admin/member)
-- `SharedCredentials` — id, credential_id, shared_by, shared_with_user_id/group_id, permission, expires_at, until_changed, encrypted_key_for_recipient
+- `SharedCredentials` — id, credential_id, shared_by, shared_with_user_id/group_id, permission, expires_at, until_changed, is_automatic, encrypted_key_for_recipient
+- `ShareRules` — id, folder_id or credential_group_id, user_id or team_id, shared_by, expires_at, created_at (see §7.3)
 - `AuditLogs` — id, timestamp, user_id, ip_address, action, resource_type, resource_id, detail
 - `Sessions` — id, user_id, refresh_token_hash, expires_at, ip_address, user_agent
 - `NotificationSettings` — user_id, preferences (JSON)

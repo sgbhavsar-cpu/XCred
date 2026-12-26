@@ -7,9 +7,8 @@ import '../../core/models/team_models.dart';
 import '../../core/providers/team_providers.dart';
 import '../../core/widgets/empty_state.dart';
 
-/// MOB-TEAM-01 — list of teams the caller is a member of (there is no "browse all
-/// teams", even for a global Admin — GroupsController.cs's `GetAll` scopes strictly by
-/// membership). Mirrors the web app's `GroupsPage.tsx`, minus its inline-accordion
+/// MOB-TEAM-01 — list of teams the caller is a member of (for a global Admin: all teams).
+/// Mirrors the web app's `GroupsPage.tsx`, minus its inline-accordion
 /// layout — mobile navigates to a separate detail screen instead, matching this app's
 /// existing Credential Group screen pair.
 class TeamsScreen extends ConsumerStatefulWidget {
@@ -120,7 +119,7 @@ class _TeamCard extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                     overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 6),
-            Container(
+            if (team.myRole.isNotEmpty) Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
                 color: (team.isMyRoleAdmin
@@ -136,6 +135,7 @@ class _TeamCard extends StatelessWidget {
         subtitle: Text(
           [
             '${team.memberCount} member${team.memberCount == 1 ? '' : 's'}',
+            if (team.sharesEverything) 'shares all',
             if (team.description != null && team.description!.isNotEmpty) team.description!,
           ].join(' · '),
           maxLines: 1,

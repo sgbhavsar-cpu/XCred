@@ -32,6 +32,11 @@ public static class AuditActions
     public const string ShareAccessed = "ShareAccessed";
     public const string ShareExpired = "ShareExpired";
 
+    public const string FolderShared = "FolderShared";
+    public const string FolderUnshared = "FolderUnshared";
+    public const string SharedAutomatically = "SharedAutomatically";
+    public const string TeamSharingChanged = "TeamSharingChanged";
+
     public const string GroupCreated = "GroupCreated";
     public const string GroupDeleted = "GroupDeleted";
     public const string GroupMemberAdded = "GroupMemberAdded";

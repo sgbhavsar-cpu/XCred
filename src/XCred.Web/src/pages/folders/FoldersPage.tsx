@@ -21,6 +21,8 @@ import SelectAllButton from '@/components/SelectAllButton';
 import ToolbarIconButton from '@/components/ToolbarIconButton';
 import SearchInput from '@/components/SearchInput';
 import ScopeShareModal from '@/components/ScopeShareModal';
+import type { ShareScope } from '@/components/ScopeShareModal';
+import { useShareRules } from '@/hooks/useShareRules';
 import { useCredentialShares } from '@/hooks/useCredentialShares';
 import Select from '@/components/Select';
 import { apiErrorMessage } from '@/lib/apiError';
@@ -48,7 +50,8 @@ export default function FoldersPage() {
   const { viewMode, setViewMode } = useViewMode();
   const shares = useCredentialShares(decrypted);
   const sharedNames = (id: string) => shares.activeFor(id).map(s => s.sharedWithUsername ?? s.sharedWithGroupName ?? '?');
-  const [shareScope, setShareScope] = useState<{ title: string; ids: string[] } | null>(null);
+  const shareRules = useShareRules();
+  const [shareScope, setShareScope] = useState<ShareScope | null>(null);
   const [filterType, setFilterType] = useState('');
 
   const [folders, setFolders] = useState<FolderItem[]>([]);
@@ -130,28 +133,24 @@ export default function FoldersPage() {
       await api.put(`/folders/${folder.id}`, {
         name: folder.name, parentFolderId: folder.parentFolderId, sortOrder: folder.sortOrder, isPrivate: !folder.isPrivate,
       });
-      await loadFolders();
+      await Promise.all([loadFolders(), shareRules.reload()]);
       toast.success(folder.isPrivate ? 'Folder is now public.' : 'Folder is now private.');
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to update the folder.')); }
   };
 
   const deleteFolder = async (id: string) => {
-    const scope = folderById(folders).get(id)?.isPrivate ? '' : ' for everyone';
-    if (!confirm(`Delete this folder${scope}? Credentials inside will be moved to "No Folder" and its subfolders move up one level.`)) return;
+    const isPrivate = !!folderById(folders).get(id)?.isPrivate;
+    if (!confirm(`Delete this folder${isPrivate ? '' : ' for everyone'}? Credentials inside will be moved to "No Folder" and its subfolders move up one level.`
+      + (isPrivate ? ' The credentials are then no longer private: a team you are in that shares everything will see them.' : ' If the folder is shared, that sharing ends.'))) return;
     try {
       await api.delete(`/folders/${id}`);
-      await Promise.all([loadFolders(), refetchCredentials()]);
+      await Promise.all([loadFolders(), refetchCredentials(), shareRules.reload()]);
       toast.success('Folder deleted.');
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to delete.')); }
   };
 
-  const shareFolder = (folder: FolderItem) => {
-    const inTree = new Set<string>();
-    (function collect(f: FolderItem) { inTree.add(f.id); f.children.forEach(collect); })(folder);
-    const ids = credentials.filter(c => c.canManage && c.folderId && inTree.has(c.folderId)).map(c => c.id);
-    if (ids.length === 0) { toast.error('This folder (and its subfolders) has no credentials you can share.'); return; }
-    setShareScope({ title: folder.name, ids });
-  };
+  const shareFolder = (folder: FolderItem) =>
+    setShareScope({ kind: 'folder', id: folder.id, name: folder.name, isPrivate: folder.isPrivate });
 
   const toggleExpand = (id: string) => setExpanded(prev => {
     const next = new Set(prev);
@@ -392,7 +391,7 @@ export default function FoldersPage() {
                   onDeleteCredential={handleDeleteCredential}
                   onTagClick={tagId => navigate(`/credentials?tag=${tagId}`)}
                   selectedIds={selectedIds} onToggleSelect={toggleSelect}
-                  sharedNames={sharedNames} onShowShares={shares.open} onShareFolder={shareFolder}
+                  sharedNames={sharedNames} onShowShares={shares.open} onShareFolder={shareFolder} folderSharedWith={shareRules.sharedWith}
                   onTogglePrivacy={togglePrivacy}
                 />
               )}
@@ -442,8 +441,8 @@ export default function FoldersPage() {
 
       {shares.dialog}
       {shareScope && (
-        <ScopeShareModal title={shareScope.title} ids={shareScope.ids} bulkShare={bulkShare}
-          onDone={shares.reload} onClose={() => setShareScope(null)} />
+        <ScopeShareModal scope={shareScope} rules={shareRules.rules}
+          onChanged={async () => { await Promise.all([shareRules.reload(), shares.reload()]); }} onClose={() => setShareScope(null)} />
       )}
     </div>
   );
@@ -477,7 +476,7 @@ function FolderTree({
   folders, depth, byFolder, decrypted, expanded, toggleExpand, activeFilter,
   editingId, editName, setEditingId, setEditName, onUpdate, onDelete,
   onAddCredential, onOpenCredential, onEditCredential, onDuplicateCredential, onCopyPassword, onDeleteCredential, onTagClick,
-  selectedIds, onToggleSelect, sharedNames, onShowShares, onShareFolder, onTogglePrivacy, parentPrivate = false,
+  selectedIds, onToggleSelect, sharedNames, onShowShares, onShareFolder, folderSharedWith, onTogglePrivacy, parentPrivate = false,
 }: {
   folders: FolderItem[]; depth: number;
   byFolder: Map<string, CredentialListItem[]>; decrypted: Map<string, DecryptedCredentialMeta>;
@@ -490,6 +489,8 @@ function FolderTree({
   onDeleteCredential: (id: string, e: React.MouseEvent) => void; onTagClick: (tagId: string) => void;
   selectedIds: Set<string>; onToggleSelect: (id: string) => void;
   sharedNames: (id: string) => string[]; onShowShares: (id: string) => void; onShareFolder: (folder: FolderItem) => void;
+  /** Who the folder itself is shared with. */
+  folderSharedWith: (id: string) => string[];
   onTogglePrivacy: (folder: FolderItem) => void; parentPrivate?: boolean;
 }) {
   return (
@@ -501,6 +502,7 @@ function FolderTree({
         // stays collapsed here; that descendant applies this same check at its own level.
         const isOpen = expanded.has(folder.id) || (activeFilter && members.length > 0);
         const isEditing = editingId === folder.id;
+        const sharedTo = folderSharedWith(folder.id);
         return (
           <div key={folder.id}>
             <DroppableRow id={folder.id} dragId={isEditing || !folder.canManage ? undefined : `folder:${folder.id}`}
@@ -538,7 +540,8 @@ function FolderTree({
                       <Plus className="w-3.5 h-3.5" />
                     </button>
                     <button onClick={e => { e.stopPropagation(); onShareFolder(folder); }} data-testid="share-folder"
-                      className="p-1.5 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors" title="Share every credential in this folder and its subfolders">
+                      className={cn('p-1.5 rounded hover:bg-indigo-50 hover:text-indigo-600 transition-colors', sharedTo.length > 0 ? 'text-indigo-600' : 'text-slate-400')}
+                      title={sharedTo.length > 0 ? `Folder shared with ${sharedTo.join(', ')}` : 'Share this folder and its subfolders'}>
                       <Share2 className="w-3.5 h-3.5" />
                     </button>
                     {/* Inside a private folder everything is private, so there is nothing to switch. */}
@@ -599,7 +602,7 @@ function FolderTree({
                   onEditCredential={onEditCredential} onDuplicateCredential={onDuplicateCredential} onCopyPassword={onCopyPassword}
                   onDeleteCredential={onDeleteCredential} onTagClick={onTagClick}
                   selectedIds={selectedIds} onToggleSelect={onToggleSelect}
-                  sharedNames={sharedNames} onShowShares={onShowShares} onShareFolder={onShareFolder}
+                  sharedNames={sharedNames} onShowShares={onShowShares} onShareFolder={onShareFolder} folderSharedWith={folderSharedWith}
                   onTogglePrivacy={onTogglePrivacy} parentPrivate={folder.isPrivate}
                 />
               </div>

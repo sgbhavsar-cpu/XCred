@@ -65,6 +65,30 @@ class AuthSessionNotifier extends Notifier<AuthSession?> {
 final authSessionProvider =
     NotifierProvider<AuthSessionNotifier, AuthSession?>(AuthSessionNotifier.new);
 
+/// Something changed that can alter who should have access to what (see AutoShareGate).
+/// [accessRemoved] is how many people-and-credential pairs lost access through it.
+class VaultChange {
+  const VaultChange([this.accessRemoved = 0]);
+  final int accessRemoved;
+}
+
+class VaultChangeNotifier extends Notifier<VaultChange> {
+  @override
+  VaultChange build() => const VaultChange();
+
+  void changed(int accessRemoved) => state = VaultChange(accessRemoved);
+
+  @override
+  bool updateShouldNotify(VaultChange previous, VaultChange next) => true;
+}
+
+final vaultChangeProvider =
+    NotifierProvider<VaultChangeNotifier, VaultChange>(VaultChangeNotifier.new);
+
+final _affectsSharing =
+    RegExp(r'^/api/(credentials|folders|credential-groups|groups|share-rules)(/|$)');
+final _notSharing = RegExp(r'/(copy|attachments)(/|$)');
+
 /// Rebuilds whenever the configured server URL changes. JWT attachment for
 /// authenticated calls is added per-request by [ApiClient] callers reading
 /// [authSessionProvider] directly (kept out of the interceptor so 401s from a stale
@@ -82,6 +106,18 @@ final dioProvider = Provider<Dio>((ref) {
   if (session != null) {
     dio.options.headers['Authorization'] = 'Bearer ${session.accessToken}';
   }
+  dio.interceptors.add(InterceptorsWrapper(onResponse: (response, handler) {
+    final request = response.requestOptions;
+    if (request.method != 'GET' &&
+        _affectsSharing.hasMatch(request.path) &&
+        !_notSharing.hasMatch(request.path) &&
+        ref.mounted) {
+      ref
+          .read(vaultChangeProvider.notifier)
+          .changed(int.tryParse(response.headers.value('x-access-removed') ?? '') ?? 0);
+    }
+    handler.next(response);
+  }));
   return dio;
 });
 

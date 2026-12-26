@@ -60,6 +60,7 @@ public static class ServiceExtensions
     {
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<VaultAccessService>();
+        services.AddScoped<AutoShareService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IAppSettingService, AppSettingService>();
         services.AddScoped<IEmailService, EmailService>();

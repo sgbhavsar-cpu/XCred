@@ -6,6 +6,8 @@ public class Group
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public Guid CreatedById { get; set; }
+    // Every member sees every other member's credentials, except what is in a private folder/group.
+    public bool SharesEverything { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<GroupMember> Members { get; set; } = [];

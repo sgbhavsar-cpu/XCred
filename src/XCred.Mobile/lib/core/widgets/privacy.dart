@@ -49,9 +49,11 @@ Future<bool> confirmPrivacyChange(
       title: Text(makePrivate ? 'Make private?' : 'Make public?'),
       content: Text(makePrivate
           ? 'Only you will see "$name"${kind == 'folder' ? ' and its subfolders' : ''}. '
-              'Credentials you have already shared stay shared.'
+              'Sharing the $kind as a whole stops, and so does access that comes from a team. '
+              'Credentials you shared one by one stay shared.'
           : 'Everyone will see the name of this $kind, "$name". Its credentials stay visible '
-              'only to you and the people you share them with.'),
+              'only to you, the people you share them with, and any team you are in that shares '
+              'everything.'),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
         FilledButton(

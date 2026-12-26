@@ -39,13 +39,12 @@ test.describe('Share a whole folder / credential group; manage shares from the r
     // Share the root folder → both credentials in its tree (root + subfolder) are shared; "outside" is not.
     await page.getByRole('link', { name: 'Folders', exact: true }).click();
     await page.locator('div.cursor-pointer', { hasText: root }).first().getByTestId('share-folder').click();
-    const modal = page.getByTestId('bulk-share-modal');
-    await expect(modal).toContainText(`Share 2 credentials from ${root}`);
+    const modal = page.getByTestId('scope-share-modal');
+    await expect(modal).toContainText(`Share folder ${root}`);
     await choose(page, modal.getByRole('combobox'), new RegExp(`^${recipient} \\(`));
     await modal.getByRole('button', { name: 'Share', exact: true }).click();
     await expect(page.getByText(new RegExp(`Shared 2 credentials from ${root} with ${recipient}`))).toBeVisible({ timeout: 15_000 });
 
-    // Sharing again must not create duplicates (server refreshes the existing share).
     const login = await request.post('/api/auth/login', { data: { username: sender, password: LOGIN_PASSWORD } });
     const token = (await login.json()).data.accessToken;
     const mine = async () => ((await (await request.get('/api/shares/shared-by-me', { headers: { Authorization: `Bearer ${token}` } })).json()).data as Array<{ id: string; expiresAt: string | null; untilChanged: boolean; sharedWithUsername: string }>);
@@ -58,8 +57,16 @@ test.describe('Share a whole folder / credential group; manage shares from the r
     await expect(rowOf(inSub).getByTestId('shared-icon')).toBeVisible();
     await expect(rowOf(outside).getByTestId('shared-icon')).toHaveCount(0);
 
-    // Dialog: lists the user; edit end date + flag, save.
-    await rowOf(inRoot).getByTestId('shared-icon').click();
+    // Dialog of a credential shared on its own: lists the user; edit end date + flag, save.
+    // (One shared through its folder is read-only there: see folder-team-sharing.spec.ts.)
+    await rowOf(outside).locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    const bulk = page.getByTestId('bulk-share-modal');
+    await choose(page, bulk.getByRole('combobox'), new RegExp(`^${recipient} \\(`));
+    await bulk.getByRole('button', { name: 'Share', exact: true }).click();
+    await expect(bulk).toBeHidden({ timeout: 15_000 });
+    expect(await mine()).toHaveLength(3);
+    await rowOf(outside).getByTestId('shared-icon').click();
     const dlg = page.getByTestId('credential-shares-dialog');
     await expect(dlg.getByTestId('share-row')).toHaveCount(1);
     await expect(dlg).toContainText(recipient);
@@ -76,9 +83,9 @@ test.describe('Share a whole folder / credential group; manage shares from the r
     page.once('dialog', d => d.accept());
     await dlg.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     await expect(dlg).toBeHidden();
-    await expect(rowOf(inRoot).getByTestId('shared-icon')).toHaveCount(0);
+    await expect(rowOf(outside).getByTestId('shared-icon')).toHaveCount(0);
     await expect(rowOf(inSub).getByTestId('shared-icon')).toBeVisible();
-    expect(await mine()).toHaveLength(1);
+    expect(await mine()).toHaveLength(2);
   });
 
   test('credential group share button shares its members', async ({ page, request }) => {
@@ -95,8 +102,8 @@ test.describe('Share a whole folder / credential group; manage shares from the r
     await createNote(page, member, { group });
 
     await page.locator('div.cursor-pointer', { hasText: group }).first().getByTestId('share-group').click();
-    const modal = page.getByTestId('bulk-share-modal');
-    await expect(modal).toContainText(`Share 1 credential from ${group}`);
+    const modal = page.getByTestId('scope-share-modal');
+    await expect(modal).toContainText(`Share credential group ${group}`);
     await choose(page, modal.getByRole('combobox'), new RegExp(`^${recipient} \\(`));
     await modal.getByRole('button', { name: 'Share', exact: true }).click();
     await expect(page.getByText(new RegExp(`Shared 1 credential from ${group} with ${recipient}`))).toBeVisible({ timeout: 15_000 });

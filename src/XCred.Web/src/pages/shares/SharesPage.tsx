@@ -25,6 +25,8 @@ interface SharedCredential {
   untilChanged: boolean;
   createdAt: string;
   isRevoked: boolean;
+  isAutomatic: boolean;
+  via?: string | null;
 }
 
 interface DecryptedShare extends SharedCredential { name: string }
@@ -50,6 +52,23 @@ export default function SharesPage() {
     }));
   };
 
+  // What I share out carries a key wrapped for the recipient, so read the names from my own copies.
+  const nameOwn = async (shares: SharedCredential[]): Promise<DecryptedShare[]> => {
+    const names = new Map<string, string>();
+    if (privateKey && shares.length > 0) {
+      const own = (await api.get('/credentials', { params: { includeShared: true } })).data.data as
+        Array<{ id: string; encryptedData: string; dataIv: string; encryptedCredentialKey: string }>;
+      const wanted = new Set(shares.map(s => s.credentialId));
+      await Promise.all(own.filter(c => wanted.has(c.id)).map(async c => {
+        try {
+          const { name } = await decryptCredentialData(c.encryptedData, c.dataIv, c.encryptedCredentialKey, privateKey);
+          if (name) names.set(c.id, name as string);
+        } catch { /* falls back to its type */ }
+      }));
+    }
+    return shares.map(s => ({ ...s, name: names.get(s.credentialId) ?? credentialTypeLabel(s.credentialType) }));
+  };
+
   const load = async () => {
     setLoading(true);
     try {
@@ -58,7 +77,7 @@ export default function SharesPage() {
         api.get('/shares/shared-by-me'),
       ]);
       setWithMe(await decrypt(withMeRes.data.data));
-      setByMe(await decrypt(byMeRes.data.data));
+      setByMe(await nameOwn(byMeRes.data.data));
     } catch {
       toast.error('Failed to load shares.');
     } finally {
@@ -193,13 +212,13 @@ function SharedByMe({ active, revoked, onRevoke }: {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge expiresAt={s.expiresAt} untilChanged={s.untilChanged} />
-                    <button
+                    {!s.isAutomatic && <button
                       onClick={() => onRevoke(s.id)}
                       className="flex items-center gap-1.5 px-3 py-1.5 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50 transition-colors"
                     >
                       <ShieldOff className="w-3.5 h-3.5" />
                       Revoke
-                    </button>
+                    </button>}
                   </div>
                 </div>
 
@@ -211,6 +230,9 @@ function SharedByMe({ active, revoked, onRevoke }: {
                     <MetaItem icon={<Users className="w-3.5 h-3.5" />} label="Shared with group" value={s.sharedWithGroupName} />
                   )}
                   <MetaItem icon={<Clock className="w-3.5 h-3.5" />} label="Shared on" value={formatDate(s.createdAt)} />
+                  {s.isAutomatic && s.via && (
+                    <MetaItem icon={<Share2 className="w-3.5 h-3.5" />} label="Through" value={s.via} />
+                  )}
                   {s.expiresAt && (
                     <MetaItem icon={<Clock className="w-3.5 h-3.5" />} label="Expires" value={formatDateTime(s.expiresAt)} />
                   )}

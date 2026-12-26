@@ -2,6 +2,7 @@ import { ROUTER_BASENAME } from '@/lib/basePath';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from '@/store/authStore';
+import AutomaticShares from '@/components/AutomaticShares';
 import AppLayout from '@/components/layout/AppLayout';
 import LoginPage from '@/pages/auth/LoginPage';
 import RegisterPage from '@/pages/auth/RegisterPage';
@@ -34,6 +35,7 @@ export default function App() {
     <BrowserRouter basename={ROUTER_BASENAME}>
       {/* Bottom right, and click-through: at the top it sat over the page action buttons. */}
       <Toaster position="bottom-right" toastOptions={{ duration: 4000, style: { pointerEvents: 'none' } }} />
+      <AutomaticShares />
       <Routes>
         {/* Public */}
         <Route path="/login" element={<LoginPage />} />

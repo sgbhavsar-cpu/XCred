@@ -7,9 +7,10 @@ import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/apiError';
+import { ruleExpired, useShareRules } from '@/hooks/useShareRules';
 
 interface GroupMember { userId: string; username: string; email: string; role: string; joinedAt: string }
-interface Group { id: string; name: string; description: string | null; memberCount: number; myRole: string; createdAt: string; members: GroupMember[] }
+interface Group { id: string; name: string; description: string | null; memberCount: number; myRole: string; createdAt: string; members: GroupMember[]; sharesEverything: boolean; canAddMembers: boolean }
 interface AvailableUser { id: string; username: string; email: string }
 
 export default function GroupsPage() {
@@ -22,6 +23,9 @@ export default function GroupsPage() {
   const [newDesc, setNewDesc] = useState('');
   const [availableUsers, setAvailableUsers] = useState<AvailableUser[]>([]);
   const [addingMember, setAddingMember] = useState<{ groupId: string; userId: string } | null>(null);
+
+  const { rules, reload: reloadRules } = useShareRules();
+  const teamRules = (id: string) => rules.filter(r => r.teamId === id && !ruleExpired(r));
 
   const load = async () => {
     try {
@@ -56,7 +60,31 @@ export default function GroupsPage() {
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to create.')); }
   };
 
+  const toggleSharing = async (group: Group) => {
+    const on = !group.sharesEverything;
+    if (!confirm(on
+      ? `Share all non-private credentials within "${group.name}"? Every member will see every other member's credentials, including ones that aren't in a folder. Only what is in a private folder or group stays hidden. Each member's credentials are shared when they next sign in, and they are told.`
+      : `Stop sharing all credentials within "${group.name}"? Members lose access to each other's credentials, except those shared in another way.`)) return;
+    try {
+      await api.put(`/groups/${group.id}/sharing`, { sharesEverything: on });
+      await load();
+      toast.success(on ? 'Team sharing is on.' : 'Team sharing is off.');
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to change team sharing.')); }
+  };
+
+  const stopRule = async (id: string, name: string, team: string) => {
+    if (!confirm(`Stop sharing "${name}" with team ${team}? Members lose access to each other's credentials in it, except those shared in another way.`)) return;
+    try {
+      await api.delete(`/share-rules/${id}`);
+      await Promise.all([load(), reloadRules()]);
+      toast.success('Sharing stopped.');
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to stop sharing.')); }
+  };
+
   const addMember = async (groupId: string, userId: string) => {
+    const group = groups.find(g => g.id === groupId);
+    if (group && (group.sharesEverything || teamRules(groupId).length > 0)
+      && !confirm('This team shares credentials. The new member will see the other members\' shared credentials, and they will see theirs. Add them?')) return;
     try {
       await api.post(`/groups/${groupId}/members/${userId}`);
       await load();
@@ -75,7 +103,7 @@ export default function GroupsPage() {
   };
 
   const deleteGroup = async (id: string) => {
-    if (!confirm('Delete this team?')) return;
+    if (!confirm('Delete this team? Members lose the access to credentials that they have through it.')) return;
     try {
       await api.delete(`/groups/${id}`);
       await load();
@@ -129,7 +157,8 @@ export default function GroupsPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="font-semibold text-slate-800">{group.name}</p>
-                    <span className={cn('text-xs px-1.5 py-0.5 rounded font-medium', group.myRole === 'Admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600')}>{group.myRole}</span>
+                    {group.myRole && <span className={cn('text-xs px-1.5 py-0.5 rounded font-medium', group.myRole === 'Admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600')}>{group.myRole}</span>}
+                    {group.sharesEverything && <span className="text-xs px-1.5 py-0.5 rounded font-medium bg-emerald-100 text-emerald-700">Shares all</span>}
                   </div>
                   {group.description && <p className="text-xs text-slate-400 truncate">{group.description}</p>}
                   <p className="text-xs text-slate-400">{group.memberCount} member{group.memberCount !== 1 ? 's' : ''} · Created {formatDate(group.createdAt)}</p>
@@ -147,9 +176,29 @@ export default function GroupsPage() {
 
               {expanded.has(group.id) && (
                 <div className="border-t border-slate-100">
-                  <div className="px-5 py-3 bg-slate-50 flex items-center justify-between">
+                  <div className="px-5 py-3 space-y-2" data-testid="team-sharing">
+                    <label className={cn('flex items-start gap-2 text-sm text-slate-700', isAdmin() && 'cursor-pointer')}>
+                      <input type="checkbox" checked={group.sharesEverything} disabled={!isAdmin()} onChange={() => toggleSharing(group)}
+                        className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                      <span>
+                        Members share all non-private credentials
+                        <span className="block text-xs text-slate-500">
+                          Everyone in the team sees each other's credentials, except those in a private folder or group.
+                          {isAdmin() ? '' : ' Only an Admin can change this.'}
+                        </span>
+                      </span>
+                    </label>
+                    {teamRules(group.id).map(r => (
+                      <div key={r.id} className="flex items-center justify-between gap-2 text-sm text-slate-700">
+                        <span className="min-w-0 truncate">Shared {r.folderId ? 'folder' : 'group'}: <span className="font-medium">{r.name}</span>
+                          {r.expiresAt && <span className="text-xs text-slate-400"> until {formatDate(r.expiresAt)}</span>}</span>
+                        {r.canManage && <button onClick={() => stopRule(r.id, r.name, group.name)} className="shrink-0 text-xs text-red-600 hover:underline">Stop sharing</button>}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Members</p>
-                    {(group.myRole === 'Admin' || isAdmin()) && (
+                    {group.canAddMembers && (
                       <button onClick={() => { loadUsers(); setAddingMember({ groupId: group.id, userId: '' }); }}
                         className="flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-700 font-medium">
                         <UserPlus className="w-3.5 h-3.5" /> Add Member

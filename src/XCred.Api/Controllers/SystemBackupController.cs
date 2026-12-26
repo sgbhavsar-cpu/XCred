@@ -57,6 +57,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
         var credentialTags = await db.CredentialTags.AsNoTracking().ToListAsync();
         var attachments = await db.CredentialAttachments.AsNoTracking().ToListAsync();
         var sharedCredentials = await db.SharedCredentials.AsNoTracking().ToListAsync();
+        var shareRules = await db.ShareRules.AsNoTracking().ToListAsync();
         var auditLogs = await db.AuditLogs.AsNoTracking().ToListAsync();
         // RefreshTokens deliberately excluded — stale/security-sensitive session state,
         // not meaningful to carry into a restored instance.
@@ -96,6 +97,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             WriteEntry(zip, "credentialTags.json", credentialTags);
             WriteEntry(zip, "credentialAttachments.json", attachments);
             WriteEntry(zip, "sharedCredentials.json", sharedCredentials);
+            WriteEntry(zip, "shareRules.json", shareRules);
             WriteEntry(zip, "auditLogs.json", auditLogs);
         }
 
@@ -133,6 +135,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
         List<CredentialTag> credentialTags;
         List<CredentialAttachment> attachments;
         List<SharedCredential> sharedCredentials;
+        List<ShareRule> shareRules;
         List<AuditLog> auditLogs;
         try
         {
@@ -147,6 +150,8 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             credentialTags = ReadEntry<CredentialTag>(zip, "credentialTags.json");
             attachments = ReadEntry<CredentialAttachment>(zip, "credentialAttachments.json");
             sharedCredentials = ReadEntry<SharedCredential>(zip, "sharedCredentials.json");
+            // Backups taken before folder sharing don't have this file.
+            shareRules = zip.GetEntry("shareRules.json") == null ? [] : ReadEntry<ShareRule>(zip, "shareRules.json");
             auditLogs = ReadEntry<AuditLog>(zip, "auditLogs.json");
         }
         catch (Exception ex)
@@ -164,6 +169,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
                 // Wipe in reverse-dependency order. IgnoreQueryFilters so a soft-deleted
                 // credential left over from the prior instance doesn't survive the wipe.
                 db.AuditLogs.RemoveRange(await db.AuditLogs.ToListAsync());
+                db.ShareRules.RemoveRange(await db.ShareRules.ToListAsync());
                 db.SharedCredentials.RemoveRange(await db.SharedCredentials.ToListAsync());
                 db.CredentialAttachments.RemoveRange(await db.CredentialAttachments.ToListAsync());
                 db.CredentialTags.RemoveRange(await db.CredentialTags.ToListAsync());
@@ -194,6 +200,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             db.CredentialTags.AddRange(credentialTags); await db.SaveChangesAsync();
             db.CredentialAttachments.AddRange(attachments); await db.SaveChangesAsync();
             db.SharedCredentials.AddRange(sharedCredentials); await db.SaveChangesAsync();
+            db.ShareRules.AddRange(shareRules); await db.SaveChangesAsync();
             db.AuditLogs.AddRange(auditLogs); await db.SaveChangesAsync();
 
             await transaction.CommitAsync();

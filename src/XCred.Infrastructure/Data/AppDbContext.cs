@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
     public DbSet<SharedCredential> SharedCredentials => Set<SharedCredential>();
+    public DbSet<ShareRule> ShareRules => Set<ShareRule>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();

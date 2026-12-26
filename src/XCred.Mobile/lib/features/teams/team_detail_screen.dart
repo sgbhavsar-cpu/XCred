@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/error_messages.dart';
 import '../../core/models/share_models.dart';
 import '../../core/models/team_models.dart';
+import '../../core/providers/auto_share_providers.dart';
 import '../../core/providers/core_providers.dart';
 import '../../core/providers/share_providers.dart';
 import '../../core/providers/team_providers.dart';
+import '../../core/providers/vault_providers.dart';
+import '../credentials/widgets/scope_share_sheet.dart';
 
 /// MOB-TEAM-01 — member list, add/remove member, delete team. Mirrors the web app's
 /// `GroupsPage.tsx` expanded-team view.
@@ -54,7 +58,62 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
     return team.isMyRoleAdmin || session.role == 'Admin';
   }
 
-  Future<void> _addMember() async {
+  Future<bool> _confirm(String title, String text, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(action)),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> _change(Future<void> Function() action, String failure) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+      ref.invalidate(teamsProvider);
+      ref.invalidate(shareRulesProvider);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, failure))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setSharing(bool on) async {
+    final name = _team!.name;
+    if (!await _confirm(
+      on ? 'Share everything?' : 'Stop sharing everything?',
+      on
+          ? 'Every member of "$name" will see every other member\'s credentials, including ones '
+              'that aren\'t in a folder. Only what is in a private folder or group stays hidden. '
+              'Each member\'s credentials are shared when they next sign in, and they are told.'
+          : 'Members of "$name" lose access to each other\'s credentials, except those shared in '
+              'another way.',
+      on ? 'Share all' : 'Stop sharing',
+    )) {
+      return;
+    }
+    await _change(() => ref.read(teamsRepositoryProvider).setSharesEverything(widget.teamId, on),
+        'Failed to change team sharing.');
+  }
+
+  Future<void> _stopRule(ShareRule rule) async {
+    if (!await _confirm('Stop sharing?', stopRuleText(rule), 'Stop sharing')) return;
+    await _change(() => ref.read(sharesRepositoryProvider).removeRule(rule.id), 'Failed to stop sharing.');
+  }
+
+  Future<void> _addMember(bool teamShares) async {
     List<UserSummary> users;
     try {
       users = await ref.read(usersRepositoryProvider).getAll();
@@ -87,20 +146,17 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
         ],
       ),
     );
-    if (selectedId == null) return;
-
-    setState(() => _busy = true);
-    try {
-      await ref.read(teamsRepositoryProvider).addMember(widget.teamId, selectedId);
-      await _load();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to add member.')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    if (selectedId == null || !mounted) return;
+    if (teamShares &&
+        !await _confirm(
+            'Add to a sharing team?',
+            "This team shares credentials. The new member will see the other members' shared "
+                'credentials, and they will see theirs.',
+            'Add')) {
+      return;
     }
+    await _change(() => ref.read(teamsRepositoryProvider).addMember(widget.teamId, selectedId),
+        'Failed to add member.');
   }
 
   Future<void> _removeMember(TeamMember member) async {
@@ -152,8 +208,8 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete Team?'),
         content: const Text(
-            "This can't be undone. Anything shared with this team must be re-shared "
-            'individually afterward.'),
+            "This can't be undone. Members lose the access to credentials that they have "
+            'through this team.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
@@ -184,6 +240,11 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
     final session = ref.watch(authSessionProvider);
     final isGlobalAdmin = session?.role == 'Admin';
     final canManageMembers = _canManageMembers();
+    final canChangeSharing = ref.watch(isAdminProvider);
+    final rules = [
+      for (final r in ref.watch(shareRulesProvider).value ?? const <ShareRule>[])
+        if (r.teamId == widget.teamId && !r.isExpired) r,
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -200,10 +261,10 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
             ),
         ],
       ),
-      floatingActionButton: (team == null || !canManageMembers)
+      floatingActionButton: (team == null || !team.canAddMembers)
           ? null
           : FloatingActionButton.extended(
-              onPressed: _busy ? null : _addMember,
+              onPressed: _busy ? null : () => _addMember(team.sharesEverything || rules.isNotEmpty),
               icon: const Icon(Icons.person_add_alt_outlined),
               label: const Text('Add Member'),
             ),
@@ -221,6 +282,29 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
                             Padding(
                               padding: const EdgeInsets.all(16),
                               child: Text(team.description!),
+                            ),
+                          SwitchListTile(
+                            key: const ValueKey('team_shares_everything'),
+                            title: const Text('Members share all non-private credentials'),
+                            subtitle: Text("Everyone in the team sees each other's credentials, "
+                                'except those in a private folder or group.'
+                                '${canChangeSharing ? '' : ' Only an Admin can change this.'}'),
+                            value: team.sharesEverything,
+                            onChanged: canChangeSharing && !_busy ? _setSharing : null,
+                          ),
+                          for (final r in rules)
+                            ListTile(
+                              leading: Icon(r.folderId != null
+                                  ? Icons.folder_outlined
+                                  : Icons.account_balance_outlined),
+                              title: Text(r.name),
+                              subtitle: Text('Shared ${r.folderId != null ? 'folder' : 'group'}'
+                                  '${r.expiresAt == null ? '' : ' until ${r.expiresAt!.toIso8601String().substring(0, 10)}'}'),
+                              trailing: r.canManage
+                                  ? TextButton(
+                                      onPressed: _busy ? null : () => _stopRule(r),
+                                      child: const Text('Stop sharing'))
+                                  : null,
                             ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),

@@ -1,53 +1,9 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { apiLogin, apiUser, body, data, newCredential, newFolder, share, type Api } from './api';
 import {
   ADMIN_USERNAME, LOGIN_PASSWORD, choose, fieldInput, fieldLocator, goToCredentials, goToNewCredentialForm,
   login, registerAndLoginFreshUser,
 } from './helpers';
-
-type Role = 'Admin' | 'Maintainer' | 'ReadOnly';
-
-/** A user driven purely through the API. The server never inspects ciphertext, so opaque strings
- *  stand in for real encrypted payloads. */
-async function apiUser(request: APIRequestContext, prefix: string, role?: Role) {
-  const username = `${prefix}_${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 1000)}`;
-  await request.post('/api/auth/register', {
-    data: {
-      username, email: `${username}@example.com`, password: LOGIN_PASSWORD,
-      keyDerivationSalt: 's', publicKey: 'p', encryptedPrivateKey: 'e', privateKeyIv: 'i',
-    },
-  });
-  const admin = await apiLogin(request, ADMIN_USERNAME);
-  const pending = (await (await admin.get('/api/admin/users?pendingOnly=true')).json()).data as Array<{ id: string; username: string }>;
-  const id = pending.find(u => u.username === username)!.id;
-  const approved = await admin.post(`/api/admin/users/${id}/approve`, role ? { role } : undefined);
-  expect(approved.status()).toBe(200);
-  return { id, username, admin, ...(await apiLogin(request, username)) };
-}
-
-async function apiLogin(request: APIRequestContext, username: string) {
-  const res = await request.post('/api/auth/login', { data: { username, password: LOGIN_PASSWORD } });
-  const headers = { Authorization: `Bearer ${(await res.json()).data.accessToken}` };
-  return {
-    get: (url: string) => request.get(url, { headers }),
-    post: (url: string, data?: unknown) => request.post(url, { headers, data }),
-    put: (url: string, data: unknown) => request.put(url, { headers, data }),
-    patch: (url: string, data: unknown) => request.patch(url, { headers, data }),
-    del: (url: string) => request.delete(url, { headers }),
-  };
-}
-type Api = Awaited<ReturnType<typeof apiLogin>>;
-
-const body = (iv: string, key: string, extra: object = {}) =>
-  ({ encryptedData: `data-${iv}`, dataIv: iv, encryptedCredentialKey: key, tagIds: [], ...extra });
-
-async function newCredential(api: Api, extra: object = {}) {
-  return (await (await api.post('/api/credentials', { type: 'SecureNote', ...body('iv1', 'owner-key', extra) })).json()).data.id as string;
-}
-const share = (api: Api, credId: string, userId: string, key: string, extra: object = {}) =>
-  api.post(`/api/shares/credential/${credId}`, { sharedWithUserId: userId, encryptedData: 'data-iv1', dataIv: 'iv1', encryptedCredentialKey: key, ...extra });
-const data = async (res: { json: () => Promise<{ data: unknown }> }) => (await res.json()).data as any;
-const newFolder = async (api: Api, name: string, parentFolderId: string | null = null) =>
-  (await data(await api.post('/api/folders', { name, parentFolderId }))).id as string;
 
 async function openFolders(page: Page, folder: string) {
   await page.getByRole('link', { name: 'Tags', exact: true }).click(); // leave first, so the page refetches
@@ -176,7 +132,7 @@ test.describe('Common folders and roles', () => {
     for (const recipient of [maintainerName, viewerName]) {
       await owner.getByRole('link', { name: 'Folders', exact: true }).click();
       await owner.locator('div.cursor-pointer', { hasText: folder }).first().getByTestId('share-folder').click();
-      const modal = owner.getByTestId('bulk-share-modal');
+      const modal = owner.getByTestId('scope-share-modal');
       await choose(owner, modal.getByRole('combobox'), new RegExp(`^${recipient} \\(`));
       await modal.getByRole('button', { name: 'Share', exact: true }).click();
       await expect(modal).toBeHidden({ timeout: 15_000 });

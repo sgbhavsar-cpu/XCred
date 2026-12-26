@@ -60,6 +60,10 @@ final _myRoleProvider = FutureProvider<String?>((ref) async {
 final canMaintainProvider = Provider<bool>((ref) =>
     canMaintain(ref.watch(_myRoleProvider).value ?? ref.watch(authSessionProvider)?.role));
 
+/// Whether we may share with teams and manage what teams share.
+final isAdminProvider = Provider<bool>((ref) =>
+    (ref.watch(_myRoleProvider).value ?? ref.watch(authSessionProvider)?.role) == 'Admin');
+
 /// MOB-FOLD-01 — no offline cache (folders are metadata; re-fetched on every visit,
 /// matching the web app's own `loadFolders()`). Also used by the credential form's
 /// folder picker (flattened via [flattenFolders]).

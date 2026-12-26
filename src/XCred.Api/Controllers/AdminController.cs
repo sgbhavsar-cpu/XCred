@@ -13,7 +13,7 @@ namespace XCred.Api.Controllers;
 [Authorize(Roles = Roles.Admin)]
 [ApiController]
 [Route("api/admin")]
-public class AdminController(AppDbContext db, IAuditService audit, IEmailService email, IAppSettingService settings, VaultAccessService access) : ControllerBase
+public class AdminController(AppDbContext db, IAuditService audit, IEmailService email, IAppSettingService settings, VaultAccessService access, AutoShareService autoShare) : ControllerBase
 {
     [HttpGet("users")]
     public async Task<ActionResult<ApiResponse<IEnumerable<AdminUserDto>>>> GetUsers(
@@ -72,6 +72,7 @@ public class AdminController(AppDbContext db, IAuditService audit, IEmailService
         user.IsActive = false;
         var result = await access.OffboardAsync(id);
         await db.SaveChangesAsync();
+        await autoShare.SyncAsync();
         await db.RefreshTokens.Where(r => r.UserId == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true));
 
         var summary = $"Shares removed: {result.SharesRemoved}. Credentials moved to an admin: {result.Moved}."
