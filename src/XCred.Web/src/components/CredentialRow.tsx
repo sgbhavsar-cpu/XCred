@@ -1,6 +1,6 @@
 import { Eye, Edit2, CopyPlus, KeyRound, Trash2, GripVertical, Folder, Share2 } from 'lucide-react';
 import { useDraggable } from '@dnd-kit/core';
-import { credentialTypeLabel, credentialTypeIcon, formatDate, cn } from '@/lib/utils';
+import { credentialTypeLabel, credentialTypeIcon, formatDate, cn, credentialIndent } from '@/lib/utils';
 import { CREDENTIAL_FIELDS } from '@/lib/vault';
 import { useAuthStore } from '@/store/authStore';
 import type { CredentialListItem, DecryptedCredentialMeta } from '@/hooks/useDecryptedCredentials';
@@ -16,7 +16,7 @@ import type { CredentialListItem, DecryptedCredentialMeta } from '@/hooks/useDec
  *  here, for every page, when this user may only view (or not delete) the credential. */
 export default function CredentialRow({
   cred, decrypted, onOpen, onEdit, onDuplicate, onCopyPassword, onDelete, onTagClick,
-  indent, draggable: draggableProp, selectable, selected, selectionActive, onToggleSelect, folderLabel, sharedWith, onShowShares,
+  indent, indentLevel = 0, draggable: draggableProp, selectable, selected, selectionActive, onToggleSelect, folderLabel, sharedWith, onShowShares,
 }: {
   cred: CredentialListItem;
   decrypted?: DecryptedCredentialMeta;
@@ -27,6 +27,9 @@ export default function CredentialRow({
   onDelete: (e: React.MouseEvent) => void;
   onTagClick: (tagId: string) => void;
   indent?: boolean;
+  /** Depth of the folder this row sits in (0 = top level); only used with `indent`, so rows in nested
+   *  folders line up under their folder instead of all sharing the top-level indent. */
+  indentLevel?: number;
   draggable?: boolean;
   selectable?: boolean;
   selected?: boolean;
@@ -41,6 +44,7 @@ export default function CredentialRow({
   onShowShares?: () => void;
 }) {
   const myId = useAuthStore(s => s.user?.id);
+  const pad = credentialIndent(indentLevel);
   const draggable = draggableProp && cred.canEdit;
   const isExpired = cred.expiryDate && new Date(cred.expiryDate) < new Date();
   const hasPasswordField = (CREDENTIAL_FIELDS[cred.type] ?? []).some(f => f.type === 'password' || f.type === 'accounts');
@@ -52,10 +56,13 @@ export default function CredentialRow({
   return (
     <div ref={setNodeRef} data-testid="credential-row" data-selected={selected ? 'true' : undefined}
       onClick={selectable && selectionActive ? () => onToggleSelect?.() : onOpen}
-      style={transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`, zIndex: 20 } : undefined}
+      style={{
+        ...(indent ? { '--pl-m': `${pad.m}px`, '--pl-d': `${pad.d}px` } : {}),
+        ...(transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`, zIndex: 20 } : {}),
+      } as React.CSSProperties}
       className={cn('flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1.5 px-3 sm:px-5 py-3.5 cursor-pointer transition-colors relative',
         selected ? 'bg-indigo-100/70 hover:bg-indigo-100 shadow-[inset_3px_0_0_0_var(--color-indigo-500)]' : cn('hover:bg-slate-50', indent && 'bg-slate-50/30'),
-        indent && 'pl-6 sm:pl-14', isDragging && 'opacity-40')}>
+        indent && 'pl-[var(--pl-m)] sm:pl-[var(--pl-d)]', isDragging && 'opacity-40')}>
       {draggable && (
         <button type="button" {...attributes} {...listeners}
           onClick={e => e.stopPropagation()}

@@ -13,6 +13,10 @@ import 'credential_action_sheets.dart';
 import 'credential_shares_sheet.dart';
 import 'quick_create.dart';
 
+/// Left offset of a folder's own row at [depth] (0 = top level). Capped at 4 levels, like the
+/// web app, so deep nesting can't squeeze names off a phone screen.
+double folderIndent(int depth) => 16.0 + depth.clamp(0, 4) * 20;
+
 /// Shared row rendering for the Credentials/Folders/Tags screens — mirrors the web app's
 /// `CredentialRow.tsx`, including its Edit/Duplicate/Copy Password/Delete actions (here
 /// behind a "⋮" menu, since a phone-width row can't fit that many icon buttons the way a
@@ -27,6 +31,7 @@ class CredentialRow extends ConsumerWidget {
     required this.decrypted,
     required this.onTap,
     this.indent = false,
+    this.indentLevel = 0,
     this.showActions = false,
     this.selectionMode = false,
     this.selected = false,
@@ -39,6 +44,10 @@ class CredentialRow extends ConsumerWidget {
   final DecryptedCredentialMeta? decrypted;
   final VoidCallback onTap;
   final bool indent;
+
+  /// Depth of the folder this row sits in (0 = top level); only used with [indent], so the row
+  /// always sits one notch inside its own folder however deeply that is nested.
+  final int indentLevel;
   final bool showActions;
   final bool selectionMode;
   final bool selected;
@@ -188,7 +197,7 @@ class CredentialRow extends ConsumerWidget {
     ];
 
     return ListTile(
-      contentPadding: EdgeInsets.only(left: indent ? 48 : 16, right: 16),
+      contentPadding: EdgeInsets.only(left: indent ? folderIndent(indentLevel) + 32 : 16, right: 16),
       leading: selectionMode
           ? Checkbox(value: selected, onChanged: (_) => onToggleSelect?.call())
           : Text(credentialTypeIcon(cred.type), style: const TextStyle(fontSize: 24)),

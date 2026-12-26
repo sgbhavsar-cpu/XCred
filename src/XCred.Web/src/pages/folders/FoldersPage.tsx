@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { DndContext, DragOverlay, MeasuringStrategy, pointerWithin, useDraggable, useDroppable } from '@dnd-kit/core';
 import api from '@/api/client';
-import { cn, credentialTypeLabel, isExpired } from '@/lib/utils';
+import { cn, credentialTypeLabel, isExpired, folderSpacer, credentialIndent } from '@/lib/utils';
 import { buildCredentialsCsv, downloadCsv } from '@/lib/csv';
 import { nameMatches, useCredentialSearch } from '@/lib/search';
 import { CREDENTIAL_TYPES } from '@/lib/vault';
@@ -506,7 +506,8 @@ function FolderTree({
             <DroppableRow id={folder.id} dragId={isEditing || !folder.canManage ? undefined : `folder:${folder.id}`}
               onClick={() => !isEditing && toggleExpand(folder.id)}
               className={cn('flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-3 sm:px-5 py-3.5', depth > 0 && 'bg-slate-50/60', !isEditing && 'cursor-pointer hover:bg-slate-50 transition-colors')}>
-              {depth > 0 && <div style={{ width: Math.min(depth, 4) * 20 }} className="shrink-0" />}
+              {depth > 0 && <div style={{ '--sp-m': `${folderSpacer(depth).m}px`, '--sp-d': `${folderSpacer(depth).d}px` } as React.CSSProperties}
+                className="shrink-0 w-[var(--sp-m)] sm:w-[var(--sp-d)]" />}
               {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
 
               <div className={cn('w-9 h-9 rounded-lg flex items-center justify-center shrink-0', depth === 0 ? 'bg-amber-100' : 'bg-amber-50')}>
@@ -561,7 +562,8 @@ function FolderTree({
 
             {isOpen && !isEditing && (
               members.length === 0 ? (
-                <div className="px-5 py-4 text-xs text-slate-400 bg-slate-50/50" style={{ paddingLeft: 20 * Math.min(depth, 4) + 56 }}>
+                <div className="pr-5 py-4 text-xs text-slate-400 bg-slate-50/50 pl-[var(--pl-m)] sm:pl-[var(--pl-d)]"
+                  style={{ '--pl-m': `${credentialIndent(depth).m}px`, '--pl-d': `${credentialIndent(depth).d}px` } as React.CSSProperties}>
                   No credentials directly in this folder yet. <button onClick={() => onAddCredential(folder.id)} className="text-indigo-600 hover:underline">Add one</button>.
                 </div>
               ) : (
@@ -574,7 +576,7 @@ function FolderTree({
                       onCopyPassword={() => onCopyPassword(cred.id)}
                       onDelete={e => onDeleteCredential(cred.id, e)}
                       onTagClick={onTagClick}
-                      indent draggable selectable
+                      indent indentLevel={depth} draggable selectable
                       selected={selectedIds.has(cred.id)} selectionActive={selectedIds.size > 0}
                       sharedWith={sharedNames(cred.id)} onShowShares={() => onShowShares(cred.id)}
                       onToggleSelect={() => onToggleSelect(cred.id)}

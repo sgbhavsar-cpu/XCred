@@ -381,7 +381,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
       final members = byFolder[folder.id] ?? const <CredentialListItem>[];
       final isOpen = _expanded.contains(folder.id) || activeFilter;
       widgets.add(ListTile(
-        contentPadding: EdgeInsets.only(left: 16.0 + depth * 20, right: 8),
+        contentPadding: EdgeInsets.only(left: folderIndent(depth), right: 8),
         leading: const Icon(Icons.folder_outlined, color: Colors.amber),
         title: PrivacyTitle(folder.name, isPrivate: folder.isPrivate),
         subtitle: Text(members.isEmpty ? 'Empty' : '${members.length} credentials'),
@@ -438,6 +438,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
             cred: cred,
             decrypted: vault.decrypted[cred.id],
             indent: true,
+            indentLevel: depth,
             showActions: true,
             selectionMode: _selectedIds.isNotEmpty,
             selected: _selectedIds.contains(cred.id),

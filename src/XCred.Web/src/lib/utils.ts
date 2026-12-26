@@ -1,6 +1,24 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
+/** Folder nesting is drawn with a spacer of this many px per level (capped at 4 levels), a smaller
+ *  step on phones. Credentials inside a folder use the same steps so they always sit one notch
+ *  inside the folder they belong to, however deep it is. */
+const MAX_INDENT_LEVELS = 4;
+export function folderSpacer(depth: number): { m: number; d: number } {
+  const n = Math.min(Math.max(depth, 0), MAX_INDENT_LEVELS);
+  return { m: n * 12, d: n * 20 };
+}
+
+/** Left padding (px, phone / desktop) for a credential row inside a folder at `depth` (0 = top level).
+ *  Level 0 keeps the long-standing 24 / 56; deeper folders add the folder's spacer plus the gap
+ *  that follows it in the folder row (12px), so the credential name stays 24px inside the folder name. */
+export function credentialIndent(depth: number): { m: number; d: number } {
+  if (depth <= 0) return { m: 24, d: 56 };
+  const s = folderSpacer(depth);
+  return { m: 24 + s.m + 12, d: 56 + s.d + 12 };
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
