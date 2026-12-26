@@ -15,6 +15,26 @@ namespace XCred.Api.Controllers;
 [Route("api/admin")]
 public class AdminController(AppDbContext db, IAuditService audit, IEmailService email, IAppSettingService settings, VaultAccessService access, AutoShareService autoShare) : ControllerBase
 {
+    /// <summary>Ends every share in the organisation: shares made by hand, shared folders and groups,
+    /// and "share everything" on teams, so nothing is shared again on its own. Teams, their members and
+    /// the credentials themselves are kept.</summary>
+    [HttpDelete("sharing")]
+    public async Task<ActionResult<ApiResponse<RemoveAllSharingResult>>> RemoveAllSharing()
+    {
+        var now = DateTime.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var teams = await db.Groups.Where(g => g.SharesEverything)
+            .ExecuteUpdateAsync(g => g.SetProperty(x => x.SharesEverything, false));
+        var rules = await db.ShareRules.ExecuteDeleteAsync();
+        var shares = await db.SharedCredentials.Where(s => !s.IsRevoked)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsRevoked, true).SetProperty(x => x.RevokedAt, now));
+        await transaction.CommitAsync();
+
+        await audit.LogAsync(GetUserId(), AuditActions.AllSharingRemoved, "SharedCredential", null,
+            $"{shares} shares, {rules} shared folders/groups, {teams} teams sharing everything", GetIp());
+        return Ok(ApiResponse<RemoveAllSharingResult>.Ok(new(shares, rules, teams)));
+    }
+
     [HttpGet("users")]
     public async Task<ActionResult<ApiResponse<IEnumerable<AdminUserDto>>>> GetUsers(
         [FromQuery] bool includeInactive = false, [FromQuery] bool pendingOnly = false)
@@ -224,3 +244,5 @@ public class SetRoleRequest
 {
     public string Role { get; set; } = string.Empty;
 }
+
+public record RemoveAllSharingResult(int Shares, int Rules, int Teams);

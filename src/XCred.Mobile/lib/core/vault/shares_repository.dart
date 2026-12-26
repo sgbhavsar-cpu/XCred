@@ -63,6 +63,13 @@ class SharesRepository {
     return data.map((e) => ShareRule.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  /// Folders and groups shared with us, directly or through a team.
+  Future<List<ShareRule>> getReceivedRules() async {
+    final data = await _api.get<List<dynamic>>(
+        '/api/share-rules/received', (json) => json as List<dynamic>);
+    return data.map((e) => ShareRule.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
   /// One of [folderId]/[credentialGroupId] and one of [userId]/[teamId]. Sharing again with the
   /// same user or team changes the end date.
   Future<void> createRule({

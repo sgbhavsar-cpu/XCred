@@ -13,6 +13,7 @@ export interface ShareRule {
   teamName: string | null;
   sharedByUsername: string;
   expiresAt: string | null;
+  createdAt: string;
   canManage: boolean;
 }
 

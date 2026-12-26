@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Eye, EyeOff, AlertTriangle, Shield, Bell, User, Download, Upload, CheckCircle2, FileSpreadsheet, FileJson } from 'lucide-react';
+import { Save, Eye, EyeOff, AlertTriangle, Shield, Bell, User, Download, Upload, CheckCircle2, FileSpreadsheet, FileJson, ShieldOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
@@ -11,9 +11,10 @@ import { parseCsv } from '@/lib/csv';
 import RestoreAccountKeysModal from './components/RestoreAccountKeysModal';
 import type { BackupWithKeys } from './components/RestoreAccountKeysModal';
 import ImportCsvModal from './components/ImportCsvModal';
+import SharingTab from './components/SharingTab';
 import { apiErrorMessage } from '@/lib/apiError';
 
-type Tab = 'profile' | 'security' | 'notifications' | 'backup' | 'import' | 'master-key';
+type Tab = 'profile' | 'security' | 'notifications' | 'backup' | 'import' | 'sharing' | 'master-key';
 
 export default function SettingsPage() {
   const { user, privateKey, setPublicKey, setCryptoKeys } = useAuthStore();
@@ -25,6 +26,7 @@ export default function SettingsPage() {
     { key: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" /> },
     { key: 'backup', label: 'Backup & Restore', icon: <Download className="w-4 h-4" /> },
     { key: 'import', label: 'Import', icon: <Upload className="w-4 h-4" /> },
+    ...(user?.role === 'Admin' ? [{ key: 'sharing' as const, label: 'Sharing', icon: <ShieldOff className="w-4 h-4" /> }] : []),
     { key: 'master-key', label: 'Master Password', icon: <AlertTriangle className="w-4 h-4" /> },
   ];
 
@@ -49,6 +51,7 @@ export default function SettingsPage() {
         <BackupTab privateKey={privateKey} setPublicKey={setPublicKey} setCryptoKeys={setCryptoKeys} />
       )}
       {tab === 'import' && <ImportTab />}
+      {tab === 'sharing' && user?.role === 'Admin' && <SharingTab />}
       {tab === 'master-key' && (
         <ChangeMasterKeyTab
           privateKey={privateKey}

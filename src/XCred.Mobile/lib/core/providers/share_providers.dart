@@ -2,10 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/credential_models.dart';
 import '../models/share_models.dart';
+import '../models/team_models.dart';
 import '../vault/credential_type_meta.dart';
 import '../vault/shares_repository.dart';
 import '../vault/users_repository.dart';
 import 'core_providers.dart';
+import 'team_providers.dart';
 import 'vault_providers.dart';
 
 final usersRepositoryProvider = Provider<UsersRepository>((ref) {
@@ -171,3 +173,76 @@ final sharesByCredentialProvider = AsyncNotifierProvider<SharesByCredentialNotif
 List<SharedCredentialSummary> activeShares(
         Map<String, List<SharedCredentialSummary>>? index, String credentialId) =>
     (index?[credentialId] ?? const <SharedCredentialSummary>[]).where((s) => !s.isExpired).toList();
+
+/// What was shared as a whole, as the Shared screen lists it: a folder, a credential group, or
+/// everything in a team. Mirrors the web app's SharesPage.
+enum SharedKind { folder, group, team }
+
+class SharedContainer {
+  const SharedContainer({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.recipient,
+    this.sharedBy,
+    this.createdAt,
+    this.expiresAt,
+    this.canStop = false,
+  });
+
+  /// The share rule's id, or the team's for [SharedKind.team].
+  final String id;
+  final SharedKind kind;
+
+  /// "(private)" when the name is hidden from us.
+  final String title;
+  final String recipient;
+  final String? sharedBy;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+  final bool canStop;
+
+  factory SharedContainer.fromRule(ShareRule r) => SharedContainer(
+        id: r.id,
+        kind: r.folderId != null ? SharedKind.folder : SharedKind.group,
+        title: r.name,
+        recipient: r.recipient,
+        sharedBy: r.sharedByUsername,
+        createdAt: r.createdAt,
+        expiresAt: r.expiresAt,
+        canStop: r.canManage,
+      );
+
+  factory SharedContainer.fromTeam(TeamSummary t, {bool canStop = false}) => SharedContainer(
+        id: t.id,
+        kind: SharedKind.team,
+        title: 'All non-private credentials',
+        recipient: 'team ${t.name}',
+        canStop: canStop,
+      );
+}
+
+typedef SharedContainers = ({List<SharedContainer> received, List<SharedContainer> given});
+
+final sharedContainersProvider = FutureProvider.autoDispose<SharedContainers>((ref) async {
+  final repo = ref.read(sharesRepositoryProvider);
+  final session = ref.read(authSessionProvider);
+  final (rules, received, teams) = await (
+    repo.getRules(),
+    repo.getReceivedRules(),
+    ref.read(teamsRepositoryProvider).getAll(),
+  ).wait;
+  final sharingAll = teams.where((t) => t.sharesEverything).toList();
+  return (
+    received: [
+      for (final t in sharingAll)
+        if (t.members.any((m) => m.userId == session?.userId)) SharedContainer.fromTeam(t),
+      for (final r in received) SharedContainer.fromRule(r),
+    ],
+    // An Admin sees every team's sharing here, so it can be stopped.
+    given: [
+      for (final t in sharingAll) SharedContainer.fromTeam(t, canStop: session?.role == 'Admin'),
+      for (final r in rules) SharedContainer.fromRule(r),
+    ],
+  );
+});

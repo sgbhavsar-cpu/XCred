@@ -11,10 +11,10 @@ import { roleLabel } from '@/lib/roles';
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/credentials', icon: Key, label: 'Credentials' },
-  { to: '/shares', icon: Share2, label: 'Shared' },
   { to: '/folders', icon: FolderOpen, label: 'Folders' },
   { to: '/groups', icon: Users, label: 'Teams' },
   { to: '/tags', icon: Tag, label: 'Tags' },
+  { to: '/shares', icon: Share2, label: 'Shared' },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {

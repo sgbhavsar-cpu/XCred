@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/error_messages.dart';
 import '../../core/models/share_models.dart';
 import '../../core/providers/share_providers.dart';
+import '../../core/providers/team_providers.dart';
 import '../../core/vault/credential_type_meta.dart';
 import '../../core/widgets/empty_state.dart';
 
@@ -28,6 +29,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     // earlier visit. Refresh both every time this screen opens.
     ref.read(sharedWithMeProvider.notifier).refresh();
     ref.read(sharedByMeProvider.notifier).refresh();
+    ref.invalidate(sharedContainersProvider);
   }
 
   @override
@@ -40,8 +42,156 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
           bottom: const TabBar(tabs: [Tab(text: 'Shared With Me'), Tab(text: 'Shared By Me')]),
         ),
         body: const TabBarView(
-          children: [_SharedWithMeTab(), _SharedByMeTab()],
+          children: [_SharesTab(byMe: false), _SharesTab(byMe: true)],
         ),
+      ),
+    );
+  }
+}
+
+/// One tab: what was shared as a whole, then the credentials shared one by one. Credentials that
+/// follow from a shared folder, group or team are not listed themselves.
+class _SharesTab extends ConsumerWidget {
+  const _SharesTab({required this.byMe});
+  final bool byMe;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shares = ref.watch(byMe ? sharedByMeProvider : sharedWithMeProvider);
+    final containers = ref.watch(sharedContainersProvider);
+
+    Future<void> refresh() async {
+      ref.invalidate(sharedContainersProvider);
+      await (byMe
+          ? ref.read(sharedByMeProvider.notifier).refresh()
+          : ref.read(sharedWithMeProvider.notifier).refresh());
+    }
+
+    final error = shares.error ?? containers.error;
+    if (error != null) {
+      return EmptyState(
+        icon: Icons.error_outline,
+        message: friendlyErrorMessage(error),
+        actionLabel: 'Retry',
+        onAction: refresh,
+      );
+    }
+    final items = shares.value?.where((i) => !i.share.isAutomatic).toList();
+    final whole = byMe ? containers.value?.given : containers.value?.received;
+    if (items == null || whole == null) return const Center(child: CircularProgressIndicator());
+
+    final active = byMe
+        ? items.where((i) => !i.share.isRevoked && !i.share.isExpired).toList()
+        : items;
+    final inactive = byMe
+        ? items.where((i) => i.share.isRevoked || i.share.isExpired).toList()
+        : <SharedItem>[];
+    Widget heading(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+        );
+
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: whole.isEmpty && items.isEmpty
+          ? EmptyState(
+              icon: byMe ? Icons.share_outlined : Icons.inbox_outlined,
+              message: byMe
+                  ? "You haven't shared anything yet."
+                  : 'Nothing has been shared with you yet.',
+            )
+          : ListView(
+              children: [
+                for (final c in whole) _ContainerCard(item: c, showStop: byMe),
+                if (active.isNotEmpty) heading('Credentials shared one by one (${active.length})'),
+                for (final item in active)
+                  byMe ? _SharedByMeActiveCard(item: item) : _SharedWithMeCard(item: item),
+                if (inactive.isNotEmpty) ...[
+                  heading('Revoked / Expired (${inactive.length})'),
+                  for (final item in inactive) _SharedByMeInactiveRow(item: item),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class _ContainerCard extends ConsumerWidget {
+  const _ContainerCard({required this.item, required this.showStop});
+  final SharedContainer item;
+  final bool showStop;
+
+  Future<void> _stop(BuildContext context, WidgetRef ref) async {
+    final question = item.kind == SharedKind.team
+        ? 'Stop sharing all credentials with ${item.recipient}? Members lose access to each '
+            "other's credentials, except those shared in another way."
+        : 'Stop sharing "${item.title}" with ${item.recipient}? Access given by this share ends. '
+            'Stopping a share with one user also removes credentials in it that you shared with '
+            'them one by one.';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Stop sharing?'),
+        content: Text(question),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Stop sharing'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (item.kind == SharedKind.team) {
+        await ref.read(teamsRepositoryProvider).setSharesEverything(item.id, false);
+      } else {
+        await ref.read(sharesRepositoryProvider).removeRule(item.id);
+      }
+      ref.invalidate(sharedContainersProvider);
+      ref.invalidate(sharesByCredentialProvider); // row "shared" badges
+      await ref.read(sharedByMeProvider.notifier).refresh();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(friendlyErrorMessage(e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (icon, label) = switch (item.kind) {
+      SharedKind.folder => (Icons.folder_shared_outlined, 'Folder and its subfolders'),
+      SharedKind.group => (Icons.layers_outlined, 'Credential group'),
+      SharedKind.team => (Icons.groups_outlined, 'Team sharing'),
+    };
+    final title = item.title == '(private)'
+        ? 'Private ${item.kind == SharedKind.folder ? 'folder' : 'group'}'
+        : item.title;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: ListTile(
+        leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(
+          [
+            label,
+            'Shared with ${item.recipient}',
+            if (item.sharedBy != null) 'Shared by ${item.sharedBy}',
+            if (item.expiresAt != null) 'Expires ${_formatDate(item.expiresAt!)}',
+          ].join('\n'),
+          style: const TextStyle(fontSize: 12),
+        ),
+        isThreeLine: true,
+        trailing: showStop && item.canStop
+            ? IconButton(
+                icon: const Icon(Icons.remove_circle_outline),
+                tooltip: 'Stop sharing',
+                onPressed: () => _stop(context, ref),
+              )
+            : null,
       ),
     );
   }
@@ -49,36 +199,6 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
 
 String _formatDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-class _SharedWithMeTab extends ConsumerWidget {
-  const _SharedWithMeTab();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(sharedWithMeProvider);
-    return RefreshIndicator(
-      onRefresh: () => ref.read(sharedWithMeProvider.notifier).refresh(),
-      child: async.when(
-        data: (items) => items.isEmpty
-            ? const EmptyState(
-                icon: Icons.inbox_outlined,
-                message: 'Nothing has been shared with you yet.',
-              )
-            : ListView.builder(
-                itemCount: items.length,
-                itemBuilder: (context, i) => _SharedWithMeCard(item: items[i]),
-              ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => EmptyState(
-          icon: Icons.error_outline,
-          message: friendlyErrorMessage(e),
-          actionLabel: 'Retry',
-          onAction: () => ref.read(sharedWithMeProvider.notifier).refresh(),
-        ),
-      ),
-    );
-  }
-}
 
 class _SharedWithMeCard extends StatelessWidget {
   const _SharedWithMeCard({required this.item});
@@ -106,54 +226,6 @@ class _SharedWithMeCard extends StatelessWidget {
           ],
         ),
         isThreeLine: true,
-      ),
-    );
-  }
-}
-
-class _SharedByMeTab extends ConsumerWidget {
-  const _SharedByMeTab();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(sharedByMeProvider);
-    return RefreshIndicator(
-      onRefresh: () => ref.read(sharedByMeProvider.notifier).refresh(),
-      child: async.when(
-        data: (items) {
-          final active = items.where((i) => !i.share.isRevoked && !i.share.isExpired).toList();
-          final inactive = items.where((i) => i.share.isRevoked || i.share.isExpired).toList();
-          if (active.isEmpty && inactive.isEmpty) {
-            return const EmptyState(
-              icon: Icons.share_outlined,
-              message: "You haven't shared anything yet.",
-            );
-          }
-          return ListView(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text('Active (${active.length})', style: Theme.of(context).textTheme.labelLarge),
-              ),
-              for (final item in active) _SharedByMeActiveCard(item: item),
-              if (inactive.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                  child: Text('Revoked / Expired (${inactive.length})',
-                      style: Theme.of(context).textTheme.labelLarge),
-                ),
-                for (final item in inactive) _SharedByMeInactiveRow(item: item),
-              ],
-            ],
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => EmptyState(
-          icon: Icons.error_outline,
-          message: friendlyErrorMessage(e),
-          actionLabel: 'Retry',
-          onAction: () => ref.read(sharedByMeProvider.notifier).refresh(),
-        ),
       ),
     );
   }

@@ -35,6 +35,27 @@ public class ShareRulesController(
         return Ok(ApiResponse<List<ShareRuleDto>>.Ok(rules.Select(r => MapToDto(r, isAdmin)).ToList()));
     }
 
+    /// <summary>Folders and groups shared with the caller: with them as a user, or with a team they
+    /// are in. The name of a private one stays hidden, as it does everywhere else.</summary>
+    [HttpGet("received")]
+    public async Task<ActionResult<ApiResponse<List<ShareRuleDto>>>> GetReceived()
+    {
+        var userId = GetUserId();
+        var now = DateTime.UtcNow;
+        var rules = await WithNames()
+            .Where(r => (r.ExpiresAt == null || r.ExpiresAt > now)
+                && (r.SharedWithUserId == userId || (r.TeamId != null && r.Team!.Members.Any(m => m.UserId == userId))))
+            .OrderBy(r => r.CreatedAt)
+            .ToListAsync();
+        return Ok(ApiResponse<List<ShareRuleDto>>.Ok(rules.Select(r =>
+        {
+            var dto = MapToDto(r, isAdmin: false);
+            dto.CanManage = false;
+            if (r.Folder?.IsPrivate == true || r.CredentialGroup?.IsPrivate == true) dto.Name = "(private)";
+            return dto;
+        }).ToList()));
+    }
+
     /// <summary>Shares, or changes the end date when it is already shared with that user or team.</summary>
     [HttpPost]
     public async Task<ActionResult<ApiResponse<ShareRuleDto>>> Create([FromBody] CreateShareRuleRequest req)

@@ -110,6 +110,8 @@ class ShareRule {
   final String? username;
   final String? teamId;
   final String? teamName;
+  final String? sharedByUsername;
+  final DateTime? createdAt;
   final DateTime? expiresAt;
   final bool canManage;
 
@@ -121,6 +123,8 @@ class ShareRule {
     this.username,
     this.teamId,
     this.teamName,
+    this.sharedByUsername,
+    this.createdAt,
     this.expiresAt,
     this.canManage = true,
   });
@@ -137,6 +141,8 @@ class ShareRule {
         username: json['username'] as String?,
         teamId: json['teamId'] as String?,
         teamName: json['teamName'] as String?,
+        sharedByUsername: json['sharedByUsername'] as String?,
+        createdAt: json['createdAt'] == null ? null : DateTime.parse(json['createdAt'] as String),
         expiresAt: json['expiresAt'] == null ? null : DateTime.parse(json['expiresAt'] as String),
         canManage: json['canManage'] as bool? ?? false,
       );

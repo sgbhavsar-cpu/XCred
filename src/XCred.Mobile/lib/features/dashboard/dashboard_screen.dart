@@ -137,6 +137,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             label: const Text('Tags'),
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => context.push('/shares'),
+                            icon: const Icon(Icons.share_outlined),
+                            label: const Text('Shared'),
+                          ),
+                        ),
                       ],
                     ),
                   ],

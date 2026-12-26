@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Share2, ShieldOff, Clock, User, Users, CheckCircle2 } from 'lucide-react';
+import { Share2, ShieldOff, Clock, User, Users, CheckCircle2, Folder, Layers } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
@@ -8,6 +8,9 @@ import { decryptCredentialData } from '@/lib/vault';
 import { credentialTypeLabel, credentialTypeIcon, formatDate, formatDateTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/apiError';
+import { SHARES_CHANGED } from '@/lib/autoShare';
+import { ruleExpired, ruleRecipient } from '@/hooks/useShareRules';
+import type { ShareRule } from '@/hooks/useShareRules';
 
 interface SharedCredential {
   id: string;
@@ -31,10 +34,52 @@ interface SharedCredential {
 
 interface DecryptedShare extends SharedCredential { name: string }
 
+interface Team { id: string; name: string; sharesEverything: boolean; members: Array<{ userId: string }> }
+
+/** Something shared as a whole: a folder, a credential group, or everything in a team. */
+interface Container {
+  key: string;
+  kind: 'folder' | 'group' | 'team';
+  title: string;
+  recipient: string;
+  sharedBy?: string;
+  createdAt?: string;
+  expiresAt?: string;
+  /** Present when the viewer may end it. */
+  stop?: { url: string; method: 'delete' | 'put'; question: string };
+}
+
+function fromRule(r: ShareRule): Container {
+  const who = ruleRecipient(r);
+  const kind = r.folderId ? 'folder' : 'group';
+  return {
+    key: r.id, kind, title: r.name, recipient: who, sharedBy: r.sharedByUsername,
+    createdAt: r.createdAt, expiresAt: r.expiresAt ?? undefined,
+    stop: r.canManage ? {
+      url: `/share-rules/${r.id}`, method: 'delete',
+      question: r.teamId
+        ? `Stop sharing "${r.name}" with ${who}? Members lose access to each other's credentials in it, except those shared in another way.`
+        : `Stop sharing "${r.name}" with ${who}? They lose access to all your credentials in it, including any you shared with them one by one.`,
+    } : undefined,
+  };
+}
+
+function fromTeam(t: Team, canStop: boolean): Container {
+  return {
+    key: t.id, kind: 'team', title: 'All non-private credentials', recipient: `team ${t.name}`,
+    stop: canStop ? {
+      url: `/groups/${t.id}/sharing`, method: 'put',
+      question: `Stop sharing all credentials within "${t.name}"? Members lose access to each other's credentials, except those shared in another way.`,
+    } : undefined,
+  };
+}
+
 type Tab = 'with-me' | 'by-me';
 
 export default function SharesPage() {
-  const { privateKey } = useAuthStore();
+  const { privateKey, user, isAdmin } = useAuthStore();
+  const [received, setReceived] = useState<Container[]>([]);
+  const [given, setGiven] = useState<Container[]>([]);
   const [tab, setTab] = useState<Tab>('with-me');
   const [withMe, setWithMe] = useState<DecryptedShare[]>([]);
   const [byMe, setByMe] = useState<DecryptedShare[]>([]);
@@ -72,12 +117,31 @@ export default function SharesPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [withMeRes, byMeRes] = await Promise.all([
+      const [withMeRes, byMeRes, rulesRes, receivedRes, teamsRes] = await Promise.all([
         api.get('/shares/shared-with-me'),
         api.get('/shares/shared-by-me'),
+        api.get('/share-rules'),
+        api.get('/share-rules/received'),
+        api.get('/groups'),
       ]);
-      setWithMe(await decrypt(withMeRes.data.data));
-      setByMe(await nameOwn(byMeRes.data.data));
+      // Credentials that follow from a shared folder, group or team are not listed one by one:
+      // what was actually shared is shown instead.
+      const byHand = (shares: SharedCredential[]) => shares.filter(s => !s.isAutomatic);
+      setWithMe(await decrypt(byHand(withMeRes.data.data)));
+      setByMe(await nameOwn(byHand(byMeRes.data.data)));
+
+      const rules = rulesRes.data.data as ShareRule[];
+      const sharingAll = (teamsRes.data.data as Team[]).filter(t => t.sharesEverything && t.members);
+      const mine = sharingAll.filter(t => t.members.some(m => m.userId === user?.id));
+      setReceived([
+        ...mine.map(t => fromTeam(t, false)),
+        ...(receivedRes.data.data as ShareRule[]).map(fromRule),
+      ]);
+      // An Admin sees every team's sharing here, so it can be stopped.
+      setGiven([
+        ...sharingAll.map(t => fromTeam(t, isAdmin())),
+        ...rules.map(fromRule),
+      ]);
     } catch {
       toast.error('Failed to load shares.');
     } finally {
@@ -86,6 +150,19 @@ export default function SharesPage() {
   };
 
   useEffect(() => { load(); }, [privateKey]);
+
+  const stopSharing = async (c: Container) => {
+    if (!c.stop || !confirm(c.stop.question)) return;
+    try {
+      if (c.stop.method === 'put') await api.put(c.stop.url, { sharesEverything: false });
+      else await api.delete(c.stop.url);
+      window.dispatchEvent(new Event(SHARES_CHANGED));
+      toast.success('Sharing stopped.');
+      await load();
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to stop sharing.'));
+    }
+  };
 
   const revoke = async (shareId: string) => {
     if (!confirm('Revoke this share? The recipient will lose access immediately.')) return;
@@ -105,15 +182,15 @@ export default function SharesPage() {
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Shared Credentials</h1>
-        <p className="text-slate-500 text-sm">Credentials shared with you and credentials you've shared with others.</p>
+        <h1 className="text-2xl font-bold text-slate-900">Shared</h1>
+        <p className="text-slate-500 text-sm">Folders, groups and credentials shared with you and by you.</p>
       </div>
 
       {/* Tabs */}
       <div className="flex gap-1 bg-slate-100 rounded-xl p-1 mb-6 w-fit">
         {([
-          { key: 'with-me' as Tab, label: 'Shared With Me', count: withMeActive.length },
-          { key: 'by-me' as Tab, label: 'Shared By Me', count: byMeActive.length },
+          { key: 'with-me' as Tab, label: 'Shared With Me', count: received.length + withMeActive.length },
+          { key: 'by-me' as Tab, label: 'Shared By Me', count: given.length + byMeActive.length },
         ]).map(t => (
           <button key={t.key} onClick={() => setTab(t.key)}
             className={cn(
@@ -135,11 +212,64 @@ export default function SharesPage() {
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
         </div>
       ) : tab === 'with-me' ? (
-        <SharedWithMe shares={withMeActive} />
+        <div className="space-y-3">
+          <Containers items={received} />
+          {(withMeActive.length > 0 || received.length === 0) && <SharedWithMe shares={withMeActive} />}
+        </div>
       ) : (
-        <SharedByMe active={byMeActive} revoked={byMeRevoked} onRevoke={revoke} />
+        <div className="space-y-3">
+          <Containers items={given} onStop={stopSharing} />
+          {(byMeActive.length > 0 || byMeRevoked.length > 0 || given.length === 0) && (
+            <SharedByMe active={byMeActive} revoked={byMeRevoked} onRevoke={revoke} />
+          )}
+        </div>
       )}
     </div>
+  );
+}
+
+const KINDS = {
+  folder: { label: 'Folder and its subfolders', icon: Folder, to: '/folders' },
+  group: { label: 'Credential group', icon: Layers, to: '/credentials' },
+  team: { label: 'Team sharing', icon: Users, to: '/groups' },
+};
+
+function Containers({ items, onStop }: { items: Container[]; onStop?: (c: Container) => void }) {
+  return (
+    <>
+      {items.map(c => {
+        const { label, icon: Icon, to } = KINDS[c.kind];
+        return (
+          <div key={c.key} data-testid="shared-container" className="bg-white rounded-xl border border-slate-200 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon className="w-6 h-6 text-indigo-600 shrink-0" />
+                <div className="min-w-0">
+                  {c.title === '(private)'
+                    ? <p className="font-semibold text-slate-900">Private {c.kind === 'folder' ? 'folder' : 'group'}</p>
+                    : <Link to={to} className="font-semibold text-indigo-700 hover:underline break-words">{c.title}</Link>}
+                  <p className="text-sm text-slate-500">{label}</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge expiresAt={c.expiresAt} untilChanged={false} />
+                {onStop && c.stop && (
+                  <button onClick={() => onStop(c)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50 transition-colors">
+                    <ShieldOff className="w-3.5 h-3.5" /> Stop sharing
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <MetaItem icon={<Users className="w-3.5 h-3.5" />} label="Shared with" value={c.recipient} />
+              {c.sharedBy && <MetaItem icon={<User className="w-3.5 h-3.5" />} label="Shared by" value={c.sharedBy} />}
+              {c.createdAt && <MetaItem icon={<Clock className="w-3.5 h-3.5" />} label="Shared on" value={formatDate(c.createdAt)} />}
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
