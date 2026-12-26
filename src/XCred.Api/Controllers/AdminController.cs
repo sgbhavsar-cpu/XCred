@@ -6,13 +6,14 @@ using XCred.Core.Constants;
 using XCred.Core.DTOs.Common;
 using XCred.Core.Interfaces;
 using XCred.Infrastructure.Data;
+using XCred.Infrastructure.Services;
 
 namespace XCred.Api.Controllers;
 
 [Authorize(Roles = Roles.Admin)]
 [ApiController]
 [Route("api/admin")]
-public class AdminController(AppDbContext db, IAuditService audit, IEmailService email, IAppSettingService settings) : ControllerBase
+public class AdminController(AppDbContext db, IAuditService audit, IEmailService email, IAppSettingService settings, VaultAccessService access) : ControllerBase
 {
     [HttpGet("users")]
     public async Task<ActionResult<ApiResponse<IEnumerable<AdminUserDto>>>> GetUsers(
@@ -69,12 +70,16 @@ public class AdminController(AppDbContext db, IAuditService audit, IEmailService
         if (user.Id == GetUserId()) return BadRequest(ApiResponse<string>.Fail("SELF_DEACTIVATE", "Cannot deactivate your own account."));
 
         user.IsActive = false;
-        await db.RefreshTokens.Where(r => r.UserId == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true));
+        var result = await access.OffboardAsync(id);
         await db.SaveChangesAsync();
-        await audit.LogAsync(GetUserId(), AuditActions.AccountDeactivated, "User", id, user.Username, GetIp());
+        await db.RefreshTokens.Where(r => r.UserId == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true));
+
+        var summary = $"Shares removed: {result.SharesRemoved}. Credentials moved to an admin: {result.Moved}."
+            + (result.Kept > 0 ? $" Not moved, because no admin can open them: {result.Kept}." : "");
+        await audit.LogAsync(GetUserId(), AuditActions.AccountDeactivated, "User", id, $"{user.Username}. {summary}", GetIp());
         await email.SendAccountDeactivatedAsync(user.Email, user.Username);
 
-        return Ok(ApiResponse<string>.Ok("User deactivated."));
+        return Ok(ApiResponse<string>.Ok($"User deactivated. {summary}"));
     }
 
     [HttpPost("users/{id:guid}/activate")]

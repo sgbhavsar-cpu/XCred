@@ -152,6 +152,65 @@ public class VaultAccessService(AppDbContext db)
         }
     }
 
+    /// <summary>
+    /// Call when a user is deactivated, before saving. Everything shared <em>with</em> them stops.
+    /// What they own moves to the longest-standing active admin who can already open it: the server
+    /// cannot re-wrap a key, but an in-sync share carries the credential's key wrapped for that admin.
+    /// Anything no admin holds stays with the deactivated user. Other people's access to these
+    /// credentials is untouched either way.
+    /// </summary>
+    public async Task<OffboardResult> OffboardAsync(Guid userId)
+    {
+        var now = DateTime.UtcNow;
+        var incoming = await db.SharedCredentials
+            .Where(s => s.SharedWithUserId == userId && !s.IsRevoked)
+            .ToListAsync();
+        foreach (var share in incoming) Revoke(share);
+
+        var admins = await db.Users.AsNoTracking()
+            .Where(u => u.Role == Roles.Admin && u.IsActive && u.IsApproved && u.Id != userId)
+            .OrderBy(u => u.CreatedAt).ThenBy(u => u.Id)
+            .Select(u => u.Id)
+            .ToListAsync();
+        var owned = await db.Credentials
+            .Include(c => c.Folder).Include(c => c.CredentialGroup).Include(c => c.CredentialTags)
+            .Where(c => c.OwnerId == userId)
+            .AsSplitQuery()
+            .ToListAsync();
+        var adminShares = (await db.SharedCredentials
+                .Where(s => s.Credential.OwnerId == userId && !s.IsRevoked && s.SharedWithUserId != null
+                    && admins.Contains(s.SharedWithUserId.Value))
+                .ToListAsync())
+            .ToLookup(s => s.CredentialId);
+
+        var moved = 0;
+        foreach (var cred in owned)
+        {
+            var held = adminShares[cred.Id]
+                .Where(s => s.DataIv == cred.DataIv && (s.ExpiresAt == null || s.ExpiresAt > now))
+                .MinBy(s => admins.IndexOf(s.SharedWithUserId!.Value));
+            if (held == null) continue;
+
+            cred.OwnerId = held.SharedWithUserId!.Value;
+            cred.EncryptedCredentialKey = held.EncryptedCredentialKey;
+            // The new owner can't see the old owner's private folders/groups or personal tags.
+            if (cred.Folder is { IsPrivate: true }) cred.FolderId = null;
+            if (cred.CredentialGroup is { IsPrivate: true }) cred.CredentialGroupId = null;
+            cred.CredentialTags.Clear();
+            foreach (var own in adminShares[cred.Id].Where(s => s.SharedWithUserId == cred.OwnerId)) Revoke(own);
+            moved++;
+        }
+
+        return new OffboardResult(
+            incoming.Count(s => s.ExpiresAt == null || s.ExpiresAt > now), moved, owned.Count - moved);
+
+        void Revoke(SharedCredential share)
+        {
+            share.IsRevoked = true;
+            share.RevokedAt = now;
+        }
+    }
+
     private IQueryable<Credential> Owned(Guid userId) => db.Credentials.Where(c => c.OwnerId == userId);
 
     private IQueryable<Credential> OwnedOrInSync(Guid userId)
@@ -161,3 +220,8 @@ public class VaultAccessService(AppDbContext db)
             || shares.Any(s => s.CredentialId == c.Id && s.DataIv == c.DataIv));
     }
 }
+
+/// <param name="SharesRemoved">Live shares the user can no longer open.</param>
+/// <param name="Moved">Their credentials that now belong to an admin.</param>
+/// <param name="Kept">Their credentials no admin can open, so they still belong to them.</param>
+public record OffboardResult(int SharesRemoved, int Moved, int Kept);

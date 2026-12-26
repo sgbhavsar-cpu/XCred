@@ -53,7 +53,17 @@ export default function AdminPage() {
       await loadData();
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to approve user.')); }
   };
-  const deactivate = async (id: string) => { if (!confirm('Deactivate this user?')) return; await api.post(`/admin/users/${id}/deactivate`); toast.success('Deactivated.'); await loadData(); };
+  const deactivate = async (id: string) => {
+    if (!confirm('Deactivate this user?\n\n'
+      + '• Everything shared with them is removed. Reactivating them does not bring it back.\n'
+      + '• Credentials they own move to the first admin who already has access to them. Any that no admin can open stay with this user.\n'
+      + '• Other people keep the access they have.')) return;
+    try {
+      const res = await api.post(`/admin/users/${id}/deactivate`);
+      toast.success(res.data.data, { duration: 8000 });
+      await loadData();
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to deactivate user.')); }
+  };
   const activate = async (id: string) => { await api.post(`/admin/users/${id}/activate`); toast.success('Activated.'); await loadData(); };
   const setRole = async (id: string, role: string) => { await api.post(`/admin/users/${id}/role`, { role }); toast.success(`Role → ${roleLabel(role)}`); await loadData(); };
 

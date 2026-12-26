@@ -27,8 +27,9 @@ class AdminRepository {
 
   /// Blocked server-side if `id` is the caller's own account (no "last admin"
   /// protection beyond that) — revokes the user's refresh tokens immediately, though an
-  /// already-issued access token keeps working until it naturally expires.
-  Future<void> deactivateUser(String id) {
+  /// already-issued access token keeps working until it naturally expires. Also removes what is
+  /// shared with them and moves what they own to an admin where possible; returns a summary.
+  Future<String> deactivateUser(String id) {
     return _api.post<String>('/api/admin/users/$id/deactivate', identityFromData<String>);
   }
 

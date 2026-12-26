@@ -35,6 +35,10 @@ XCred is a web-based, zero-knowledge credential vault for organizations. It allo
   before first access.
 - The admin picks the new user's **role** while approving (default: Read-only) and can change it later.
 - Admin can deactivate or delete accounts.
+- Deactivating a user removes everything shared with them (reactivating does not restore it). Each
+  credential they own moves to the longest-standing active admin it is already shared with. Because
+  of the zero-knowledge encryption, one that no admin can open stays with the deactivated user.
+  Other people's access to those credentials does not change.
 
 ### 3.2 Roles
 | Role  | Common folders & credential groups | Credentials shared with them | Other |

@@ -117,7 +117,11 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
         title: Text(activating ? 'Activate ${user.username}?' : 'Deactivate ${user.username}?'),
         content: Text(activating
             ? 'They will be able to log in again.'
-            : 'They will be signed out and unable to log in until reactivated.'),
+            : 'They will be signed out and unable to log in until reactivated.\n\n'
+                'Everything shared with them is removed; reactivating does not bring it back. '
+                'Credentials they own move to the first admin who already has access to them, '
+                'and any that no admin can open stay with this user. '
+                'Other people keep the access they have.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
@@ -138,7 +142,11 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
       if (activating) {
         await ref.read(adminRepositoryProvider).activateUser(user.id);
       } else {
-        await ref.read(adminRepositoryProvider).deactivateUser(user.id);
+        final summary = await ref.read(adminRepositoryProvider).deactivateUser(user.id);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(summary), duration: const Duration(seconds: 8)));
+        }
       }
       await ref.read(adminUsersProvider.notifier).refresh();
     } catch (e) {

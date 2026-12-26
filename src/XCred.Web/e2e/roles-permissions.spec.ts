@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import {
   ADMIN_USERNAME, LOGIN_PASSWORD, choose, fieldInput, fieldLocator, goToCredentials, goToNewCredentialForm,
-  registerAndLoginFreshUser,
+  login, registerAndLoginFreshUser,
 } from './helpers';
 
 type Role = 'Admin' | 'Maintainer' | 'ReadOnly';
@@ -62,6 +62,87 @@ async function expectPassword(page: Page, folder: string, name: string, password
   await field.getByRole('button').first().click(); // reveal
   await expect(field).toContainText(password);
 }
+
+test.describe('Deactivating a user', () => {
+  test('stops shares to them and hands what they own to an admin who can open it', async ({ request }) => {
+    const leaver = await apiUser(request, 'off_leaver', 'Maintainer');
+    const colleague = await apiUser(request, 'off_coll', 'Maintainer');
+    const admin = leaver.admin;
+    const adminId = (await data(await admin.get('/api/admin/users'))).find((u: any) => u.username === ADMIN_USERNAME).id;
+    const laterAdmin = await apiUser(request, 'off_admin2', 'Admin');
+    const get = async (api: Api, id: string) => (await data(await api.get('/api/credentials?includeShared=true'))).find((c: any) => c.id === id);
+
+    const toLeaver = await newCredential(colleague);
+    expect((await share(colleague, toLeaver, leaver.id, 'leaver-key')).status()).toBe(201);
+
+    const privateFolder = (await data(await leaver.post('/api/folders', { name: `OffP${Date.now()}`, isPrivate: true }))).id;
+    const shared = await newCredential(leaver, { folderId: privateFolder });
+    await share(leaver, shared, laterAdmin.id, 'admin2-key');
+    await share(leaver, shared, adminId, 'admin-key');
+    await share(leaver, shared, colleague.id, 'coll-key');
+    const onlyLater = await newCredential(leaver);
+    await share(leaver, onlyLater, laterAdmin.id, 'admin2-key');
+    const noAdmin = await newCredential(leaver);
+    await share(leaver, noAdmin, colleague.id, 'coll-key');
+    const stale = await newCredential(leaver); // re-keyed after sharing: the admin's key no longer fits
+    await share(leaver, stale, adminId, 'admin-key');
+    expect((await leaver.put(`/api/credentials/${stale}`, body('iv2', 'new-owner-key'))).status()).toBe(200);
+
+    const res = await admin.post(`/api/admin/users/${leaver.id}/deactivate`);
+    expect(res.status()).toBe(200);
+    expect(await data(res)).toBe('User deactivated. Shares removed: 1. Credentials moved to an admin: 2. Not moved, because no admin can open them: 2.');
+
+    // Moved to the first admin, with the key wrapped for them, and out of the private folder.
+    expect(await get(admin, shared)).toMatchObject({ canManage: true, encryptedCredentialKey: 'admin-key', folderId: null, ownerUsername: ADMIN_USERNAME });
+    expect(await get(laterAdmin, onlyLater)).toMatchObject({ canManage: true, encryptedCredentialKey: 'admin2-key', ownerUsername: laterAdmin.username });
+    // Everyone else keeps what they had.
+    expect(await get(laterAdmin, shared)).toMatchObject({ isShared: true });
+    expect(await get(colleague, shared)).toMatchObject({ isShared: true, encryptedCredentialKey: 'coll-key' });
+    expect(await get(colleague, noAdmin)).toMatchObject({ isShared: true });
+    // The new owner's own share is gone; the owner of the first one no longer sees the leaver.
+    const live = await data(await admin.get('/api/shares/shared-by-me'));
+    expect(live.filter((s: any) => s.credentialId === shared).map((s: any) => s.sharedWithUserId).sort()).toEqual([colleague.id, laterAdmin.id].sort());
+    expect((await data(await colleague.get('/api/shares/shared-by-me'))).filter((s: any) => s.credentialId === toLeaver)).toEqual([]);
+
+    // Coming back restores the login, not the access.
+    await admin.post(`/api/admin/users/${leaver.id}/activate`);
+    const back = await apiLogin(request, leaver.username);
+    expect((await data(await back.get('/api/credentials?includeShared=true'))).map((c: any) => c.id).sort()).toEqual([noAdmin, stale].sort());
+  });
+
+  test('the admin can really open a credential taken over from a deactivated user', async ({ browser, request }) => {
+    test.setTimeout(90_000);
+    const [owner, admin] = await Promise.all([0, 1].map(async () => (await browser.newContext()).newPage()));
+    const ownerName = await registerAndLoginFreshUser(owner, request, 'off_real');
+    const name = `Takeover ${Date.now()}`;
+    await goToNewCredentialForm(owner);
+    await fieldInput(owner, 'name').fill(name);
+    await fieldInput(owner, 'username').fill('svc');
+    await fieldInput(owner, 'password').first().fill('Leaver#Pass1');
+    await owner.getByRole('button', { name: 'Save Credential' }).click();
+    await expect(owner).toHaveURL(/\/credentials$/);
+    await owner.getByTestId('credential-row').filter({ hasText: name }).locator('input[type="checkbox"]').check();
+    await owner.getByRole('button', { name: 'Share', exact: true }).click();
+    const modal = owner.getByTestId('bulk-share-modal');
+    await choose(owner, modal.getByRole('combobox'), new RegExp(`^${ADMIN_USERNAME} \\(`));
+    await modal.getByRole('button', { name: 'Share', exact: true }).click();
+    await expect(modal).toBeHidden({ timeout: 15_000 });
+
+    await login(admin);
+    await admin.getByRole('link', { name: 'Admin', exact: true }).click();
+    admin.once('dialog', d => d.accept());
+    await admin.getByRole('row').filter({ hasText: ownerName }).getByRole('button', { name: 'Deactivate' }).click();
+    await expect(admin.getByText('Credentials moved to an admin: 1.')).toBeVisible();
+
+    await goToCredentials(admin);
+    const row = admin.getByTestId('credential-row').filter({ hasText: name });
+    await expect(row.getByTestId('shared-by')).toHaveCount(0);
+    await row.click();
+    const field = fieldLocator(admin, 'password');
+    await field.getByRole('button').first().click();
+    await expect(field).toContainText('Leaver#Pass1');
+  });
+});
 
 test.describe('Common folders and roles', () => {
   test('a shared folder looks the same to everyone; a maintainer edits, a read-only user only views', async ({ browser, request }) => {
