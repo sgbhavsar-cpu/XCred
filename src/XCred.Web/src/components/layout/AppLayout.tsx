@@ -6,6 +6,7 @@ import { useSessionTimeout } from '@/hooks/useSessionTimeout';
 import api from '@/api/client';
 import toast from 'react-hot-toast';
 import { cn } from '@/lib/utils';
+import { roleLabel } from '@/lib/roles';
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -132,7 +133,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex-1 min-w-0">
               <p data-testid="current-username" className="text-white text-xs font-medium truncate">{user?.username}</p>
-              <p data-testid="current-role" className="text-slate-500 text-xs truncate">{user?.role}</p>
+              <p data-testid="current-role" className="text-slate-500 text-xs truncate">{user && roleLabel(user.role)}</p>
             </div>
             <button onClick={handleLogout} title="Sign out"
               className="text-slate-500 hover:text-red-400 transition-colors">

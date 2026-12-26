@@ -63,6 +63,12 @@ class CredentialListItem {
   final String ownerId;
   final String ownerUsername;
   final bool isShared;
+
+  /// Own credential, or shared with us and our role is Maintainer/Admin.
+  final bool canEdit;
+
+  /// Own credential, or shared with us and our role is Admin: may delete and share it.
+  final bool canManage;
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<TagRef> tags;
@@ -82,6 +88,8 @@ class CredentialListItem {
     required this.ownerId,
     required this.ownerUsername,
     required this.isShared,
+    this.canEdit = true,
+    this.canManage = true,
     required this.createdAt,
     required this.updatedAt,
     required this.tags,
@@ -105,6 +113,8 @@ class CredentialListItem {
         ownerId: json['ownerId'] as String,
         ownerUsername: json['ownerUsername'] as String? ?? '',
         isShared: json['isShared'] as bool? ?? false,
+        canEdit: json['canEdit'] as bool? ?? true,
+        canManage: json['canManage'] as bool? ?? true,
         createdAt: DateTime.parse(json['createdAt'] as String),
         updatedAt: DateTime.parse(json['updatedAt'] as String),
         tags: ((json['tags'] as List<dynamic>?) ?? [])
@@ -129,6 +139,8 @@ class CredentialListItem {
         'ownerId': ownerId,
         'ownerUsername': ownerUsername,
         'isShared': isShared,
+        'canEdit': canEdit,
+        'canManage': canManage,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'tags': tags.map((t) => t.toJson()).toList(),
@@ -165,12 +177,24 @@ class CredentialGroupSummary {
   final String? teamGroupId;
   final int credentialCount;
 
+  /// Whether we may rename/delete this common group: we created it, or we're an admin.
+  final bool canManage;
+
+  /// Only its creator can see it.
+  final bool isPrivate;
+
+  /// We created it, so we may switch it between public and private.
+  final bool isOwner;
+
   const CredentialGroupSummary({
     required this.id,
     required this.name,
     required this.icon,
     this.teamGroupId,
     required this.credentialCount,
+    this.canManage = true,
+    this.isPrivate = false,
+    this.isOwner = false,
   });
 
   factory CredentialGroupSummary.fromJson(Map<String, dynamic> json) => CredentialGroupSummary(
@@ -179,5 +203,8 @@ class CredentialGroupSummary {
         icon: json['icon'] as String,
         teamGroupId: json['groupId'] as String?,
         credentialCount: json['credentialCount'] as int? ?? 0,
+        canManage: json['canManage'] as bool? ?? true,
+        isPrivate: json['isPrivate'] as bool? ?? false,
+        isOwner: json['isOwner'] as bool? ?? false,
       );
 }

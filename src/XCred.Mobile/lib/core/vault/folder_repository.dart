@@ -13,11 +13,11 @@ class FolderRepository {
   }
 
   /// Returns the new folder's id so a caller (the "+" next to a Folder picker) can select it.
-  Future<String> create({required String name, String? parentFolderId}) async {
+  Future<String> create({required String name, String? parentFolderId, bool isPrivate = false}) async {
     final created = await _api.post<Map<String, dynamic>>(
       '/api/folders',
       (json) => json as Map<String, dynamic>,
-      data: {'name': name, 'parentFolderId': parentFolderId},
+      data: {'name': name, 'parentFolderId': parentFolderId, 'isPrivate': isPrivate},
     );
     return created['id'] as String;
   }
@@ -30,6 +30,21 @@ class FolderRepository {
       '/api/folders/$id',
       (json) => json as Map<String, dynamic>,
       data: {'name': name, 'parentFolderId': parentFolderId, 'sortOrder': sortOrder},
+    );
+  }
+
+  /// Hides the folder and its subfolders from everyone else, or shows it to them again.
+  /// Like [rename], this has to resend the folder's other fields.
+  Future<void> setPrivate(FolderNode folder, bool isPrivate) {
+    return _api.put<Map<String, dynamic>>(
+      '/api/folders/${folder.id}',
+      (json) => json as Map<String, dynamic>,
+      data: {
+        'name': folder.name,
+        'parentFolderId': folder.parentFolderId,
+        'sortOrder': folder.sortOrder,
+        'isPrivate': isPrivate,
+      },
     );
   }
 

@@ -14,6 +14,7 @@ import '../../core/vault/credential_csv.dart';
 import '../../core/vault/credential_search.dart';
 import '../../core/widgets/clearable_search_field.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/privacy.dart';
 import '../../core/widgets/selection_app_bar.dart';
 import '../../core/widgets/toolbar_icon_button.dart';
 import '../credentials/widgets/bulk_actions.dart';
@@ -106,10 +107,13 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
       f.children.forEach(collect);
     }
     collect(folder);
-    final ids = [for (final c in vault.credentials) if (c.folderId != null && inTree.contains(c.folderId)) c.id];
+    final ids = [
+      for (final c in vault.credentials)
+        if (c.folderId != null && inTree.contains(c.folderId) && c.canManage) c.id
+    ];
     if (ids.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This folder (and its subfolders) has no credentials to share yet.')));
+          const SnackBar(content: Text('This folder (and its subfolders) has no credentials you can share.')));
       return;
     }
     showBulkShareSheet(context, credentialIds: ids, title: folder.name, onApplied: () {});
@@ -138,12 +142,30 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
             folder.id,
             newName,
             parentFolderId: folder.parentFolderId,
+            sortOrder: folder.sortOrder,
           );
       await ref.read(folderTreeProvider.notifier).refresh();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to rename.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to rename.'))));
+      }
+    }
+  }
+
+  Future<void> _togglePrivacy(FolderNode folder) async {
+    final makePrivate = !folder.isPrivate;
+    if (!await confirmPrivacyChange(context,
+        kind: 'folder', name: folder.name, makePrivate: makePrivate)) {
+      return;
+    }
+    try {
+      await ref.read(folderRepositoryProvider).setPrivate(folder, makePrivate);
+      await ref.read(folderTreeProvider.notifier).refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to update.'))));
       }
     }
   }
@@ -153,7 +175,8 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Folder?'),
-        content: const Text('Credentials inside will be moved to "No Folder".'),
+        content: Text('${folder.isPrivate ? '' : 'This folder is common to everyone. '}'
+            'Credentials inside will be moved to "No Folder" and its subfolders move up one level.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -173,7 +196,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to delete.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to delete.'))));
       }
     }
   }
@@ -191,6 +214,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
     final foldersAsync = ref.watch(folderTreeProvider);
     final vaultAsync = ref.watch(vaultProvider);
     final activeFilter = _search.isNotEmpty || _noPasswordFilter || _expiredFilter;
+    final mayCreate = ref.watch(canMaintainProvider);
 
     final vault = vaultAsync.value;
     _tokens = tokenizeQuery(_search);
@@ -235,7 +259,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
           onApplied: () => setState(_selectedIds.clear),
         ),
       ),
-      floatingActionButton: _selectedIds.isEmpty
+      floatingActionButton: _selectedIds.isEmpty && mayCreate
           ? FloatingActionButton.extended(
               onPressed: _createFolder,
               icon: const Icon(Icons.add),
@@ -292,8 +316,8 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                   return EmptyState(
                     icon: Icons.folder_outlined,
                     message: 'No folders yet.',
-                    actionLabel: 'Create your first folder',
-                    onAction: _createFolder,
+                    actionLabel: mayCreate ? 'Create your first folder' : null,
+                    onAction: mayCreate ? _createFolder : null,
                   );
                 }
                 final visibleTree =
@@ -348,8 +372,9 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
     int depth,
     Map<String, List<CredentialListItem>> byFolder,
     VaultState vault,
-    bool activeFilter,
-  ) {
+    bool activeFilter, {
+    bool parentPrivate = false,
+  }) {
     final widgets = <Widget>[];
     for (final folder in folders) {
       if (activeFilter && !_folderSubtreeHasMatch(folder, byFolder)) continue;
@@ -358,7 +383,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
       widgets.add(ListTile(
         contentPadding: EdgeInsets.only(left: 16.0 + depth * 20, right: 8),
         leading: const Icon(Icons.folder_outlined, color: Colors.amber),
-        title: Text(folder.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: PrivacyTitle(folder.name, isPrivate: folder.isPrivate),
         subtitle: Text(members.isEmpty ? 'Empty' : '${members.length} credentials'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -376,17 +401,28 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                     _shareFolder(folder, vault);
                   case 'rename':
                     _renameFolder(folder);
+                  case 'privacy':
+                    _togglePrivacy(folder);
                   case 'delete':
                     _deleteFolder(folder);
                 }
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Add credential'))),
-                PopupMenuItem(
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Add credential'))),
+                const PopupMenuItem(
                     value: 'share',
                     child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Share all in this folder'))),
-                PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
-                PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+                // Inside a private folder everything is private, so there is nothing to switch.
+                if (folder.canManage && folder.isOwner && !parentPrivate)
+                  PopupMenuItem(
+                      value: 'privacy',
+                      child: ListTile(
+                          leading: Icon(folder.isPrivate ? Icons.lock_open_outlined : Icons.lock_outline),
+                          title: Text(folder.isPrivate ? 'Make public' : 'Make private'))),
+                if (folder.canManage) ...const [
+                  PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
+                  PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+                ],
               ],
             ),
             Icon(isOpen ? Icons.expand_less : Icons.expand_more),
@@ -412,7 +448,8 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
         }
       }
       if (folder.children.isNotEmpty) {
-        widgets.addAll(_buildFolderList(folder.children, depth + 1, byFolder, vault, activeFilter));
+        widgets.addAll(_buildFolderList(folder.children, depth + 1, byFolder, vault, activeFilter,
+            parentPrivate: folder.isPrivate));
       }
     }
     return widgets;

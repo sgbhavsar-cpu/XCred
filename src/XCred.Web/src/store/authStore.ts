@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { canMaintain } from '@/lib/roles';
 
 interface UserInfo {
   id: string;
@@ -33,6 +34,8 @@ interface AuthState {
   logout: () => void;
   isAuthenticated: () => boolean;
   isAdmin: () => boolean;
+  /** May create common folders / credential groups. */
+  canMaintain: () => boolean;
 }
 
 // Fallback defaults — used only until /dashboard has loaded orgSettings for the session,
@@ -77,6 +80,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       isAdmin: () => get().user?.role === 'Admin',
+      canMaintain: () => canMaintain(get().user?.role),
     }),
     {
       name: 'xcred-auth',

@@ -39,11 +39,12 @@ export async function ensureAccountExists(page: Page) {
 }
 
 /** Registers a brand-new user, approves them via the admin account (non-first users need
- *  approval), then logs the fresh user in. Prefer this over the shared admin account for any
+ *  approval) with the given role — Maintainer by default, since most tests create folders or
+ *  groups — then logs the fresh user in. Prefer this over the shared admin account for any
  *  test that lists/decrypts "every credential" — the admin account only grows across this
  *  whole project's test history, so using it ties test runtime (and flakiness risk) to that
  *  ever-increasing count instead of to what the test itself creates. */
-export async function registerAndLoginFreshUser(page: Page, request: import('@playwright/test').APIRequestContext, usernamePrefix: string) {
+export async function registerAndLoginFreshUser(page: Page, request: import('@playwright/test').APIRequestContext, usernamePrefix: string, role: 'Admin' | 'Maintainer' | 'ReadOnly' = 'Maintainer') {
   const seed = Date.now().toString().slice(-6);
   const username = `${usernamePrefix}_${seed}`;
   await page.goto('/register');
@@ -61,7 +62,7 @@ export async function registerAndLoginFreshUser(page: Page, request: import('@pl
   const adminToken = (await adminLogin.json()).data.accessToken;
   const pending = await request.get('/api/admin/users?pendingOnly=true', { headers: { Authorization: `Bearer ${adminToken}` } });
   const pendingUser = (await pending.json()).data.find((u: any) => u.username === username);
-  await request.post(`/api/admin/users/${pendingUser.id}/approve`, { headers: { Authorization: `Bearer ${adminToken}` } });
+  await request.post(`/api/admin/users/${pendingUser.id}/approve`, { headers: { Authorization: `Bearer ${adminToken}` }, data: { role } });
 
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(LOGIN_PASSWORD);

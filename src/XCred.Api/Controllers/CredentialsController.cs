@@ -8,22 +8,30 @@ using XCred.Core.DTOs.Credentials;
 using XCred.Core.Entities;
 using XCred.Core.Interfaces;
 using XCred.Infrastructure.Data;
+using XCred.Infrastructure.Services;
 
 namespace XCred.Api.Controllers;
 
 [Authorize]
 [ApiController]
 [Route("api/credentials")]
-public class CredentialsController(AppDbContext db, IAuditService audit) : ControllerBase
+public class CredentialsController(AppDbContext db, IAuditService audit, VaultAccessService access) : ControllerBase
 {
+    // Shared credentials are opt-in: older clients treat everything in this list as their own.
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<IEnumerable<CredentialDto>>>> GetAll()
+    public async Task<ActionResult<ApiResponse<IEnumerable<CredentialDto>>>> GetAll([FromQuery] bool includeShared = false)
     {
         var userId = GetUserId();
         var credentials = await ToDtoQuery(
                 db.Credentials.AsNoTracking().Where(c => c.OwnerId == userId))
             .OrderByDescending(c => c.UpdatedAt)
             .ToListAsync();
+
+        if (includeShared)
+        {
+            credentials.AddRange(await access.GetSharedAsync(userId, await access.GetRoleAsync(userId)));
+            credentials = [.. credentials.OrderByDescending(c => c.UpdatedAt)];
+        }
 
         return Ok(ApiResponse<IEnumerable<CredentialDto>>.Ok(credentials));
     }
@@ -34,6 +42,7 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
         var userId = GetUserId();
         var cred = await ToDtoQuery(db.Credentials.AsNoTracking())
             .FirstOrDefaultAsync(c => c.Id == id && c.OwnerId == userId);
+        cred ??= (await access.GetSharedAsync(userId, await access.GetRoleAsync(userId), s => s.CredentialId == id)).FirstOrDefault();
 
         if (cred == null) return NotFound(ApiResponse<CredentialDto>.Fail("NOT_FOUND", "Credential not found."));
 
@@ -49,11 +58,11 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
         if (!CredentialTypes.All.Contains(req.Type))
             return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_TYPE", "Unknown credential type."));
 
-        if (!await IsFolderAccessibleAsync(req.FolderId, userId))
-            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_FOLDER", "Folder not found or not accessible."));
+        if (!await FolderExistsAsync(req.FolderId, userId))
+            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_FOLDER", "Folder not found."));
 
-        if (!await IsCredentialGroupAccessibleAsync(req.CredentialGroupId, userId))
-            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found or not accessible."));
+        if (!await CredentialGroupExistsAsync(req.CredentialGroupId, userId))
+            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found."));
 
         var cred = new Credential
         {
@@ -91,52 +100,92 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
     public async Task<ActionResult<ApiResponse<CredentialDto>>> Update(Guid id, [FromBody] UpdateCredentialRequest req)
     {
         var userId = GetUserId();
-        var cred = await db.Credentials
+        var role = await access.GetRoleAsync(userId);
+        var cred = await access.Visible(userId)
             .Include(c => c.CredentialTags)
-            .FirstOrDefaultAsync(c => c.Id == id && c.OwnerId == userId);
+            .FirstOrDefaultAsync(c => c.Id == id);
 
         if (cred == null) return NotFound(ApiResponse<CredentialDto>.Fail("NOT_FOUND", "Credential not found."));
 
-        if (!await IsFolderAccessibleAsync(req.FolderId, userId))
-            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_FOLDER", "Folder not found or not accessible."));
+        var isOwner = cred.OwnerId == userId;
+        if (!isOwner)
+        {
+            if (!Roles.CanMaintain(role))
+                return StatusCode(403, ApiResponse<CredentialDto>.Fail("READ_ONLY", "You can only view this credential."));
 
-        if (!await IsCredentialGroupAccessibleAsync(req.CredentialGroupId, userId))
-            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found or not accessible."));
+            // The recipient's key must be the one the owner holds, and they must have re-encrypted
+            // with it — otherwise the owner could no longer open their own credential.
+            var ownShareKeys = await access.ActiveSharesFor(userId)
+                .Where(s => s.CredentialId == id && s.DataIv == cred.DataIv)
+                .Select(s => s.EncryptedCredentialKey)
+                .ToListAsync();
+            if (ownShareKeys.Count == 0)
+                return Conflict(ApiResponse<CredentialDto>.Fail("SHARE_OUTDATED",
+                    "Your copy of this credential is out of date. Ask its owner to share it with you again."));
+            if (!ownShareKeys.Contains(req.EncryptedCredentialKey))
+                return BadRequest(ApiResponse<CredentialDto>.Fail("KEY_MISMATCH",
+                    "A shared credential must be saved with its existing key. Please update your app."));
+        }
 
+        if (req.ExpectedDataIv != null && req.ExpectedDataIv != cred.DataIv)
+            return Conflict(ApiResponse<CredentialDto>.Fail("CREDENTIAL_CHANGED",
+                "Someone else changed this credential after you opened it. Reload it and make your change again."));
+
+        if (!await FolderExistsAsync(req.FolderId, userId))
+            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_FOLDER", "Folder not found."));
+
+        if (!await CredentialGroupExistsAsync(req.CredentialGroupId, userId))
+            return BadRequest(ApiResponse<CredentialDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found."));
+
+        var folderId = req.FolderId;
+        var credentialGroupId = req.CredentialGroupId;
+        if (!isOwner)
+        {
+            // Where the owner keeps it privately is shown to this user as "none", so "none" coming
+            // back means "unchanged" and must not pull it out of there.
+            var (folderHidden, groupHidden) = await HiddenPlacementAsync(id, userId);
+            if ((folderHidden && folderId.HasValue) || (groupHidden && credentialGroupId.HasValue)
+                || await IsPrivateTargetAsync(folderId, credentialGroupId))
+                return Conflict(ApiResponse<CredentialDto>.Fail("PRIVATE_PLACEMENT", PrivatePlacementMessage));
+            if (folderHidden) folderId = cred.FolderId;
+            if (groupHidden) credentialGroupId = cred.CredentialGroupId;
+        }
+
+        var previousIv = cred.DataIv;
+        var keyUnchanged = !isOwner || req.EncryptedCredentialKey == cred.EncryptedCredentialKey;
         cred.EncryptedData = req.EncryptedData;
         cred.DataIv = req.DataIv;
-        cred.EncryptedCredentialKey = req.EncryptedCredentialKey;
+        // A recipient's wrapped key is wrapped for them — it must never replace the owner's.
+        if (isOwner) cred.EncryptedCredentialKey = req.EncryptedCredentialKey;
         cred.ExpiryDate = req.ExpiryDate;
-        cred.FolderId = req.FolderId;
-        cred.CredentialGroupId = req.CredentialGroupId;
+        cred.FolderId = folderId;
+        cred.CredentialGroupId = credentialGroupId;
         cred.UpdatedAt = DateTime.UtcNow;
         cred.UpdatedById = userId;
 
-        cred.CredentialTags.Clear();
-        if (req.TagIds.Count > 0)
+        // Tags are personal to the owner, so someone else's edit leaves them alone.
+        if (isOwner)
         {
-            var validTags = await db.Tags
-                .Where(t => req.TagIds.Contains(t.Id) && t.OwnerId == userId)
-                .Select(t => t.Id)
-                .ToListAsync();
-            foreach (var tid in validTags)
-                cred.CredentialTags.Add(new CredentialTag { CredentialId = id, TagId = tid });
+            cred.CredentialTags.Clear();
+            if (req.TagIds.Count > 0)
+            {
+                var validTags = await db.Tags
+                    .Where(t => req.TagIds.Contains(t.Id) && t.OwnerId == userId)
+                    .Select(t => t.Id)
+                    .ToListAsync();
+                foreach (var tid in validTags)
+                    cred.CredentialTags.Add(new CredentialTag { CredentialId = id, TagId = tid });
+            }
         }
 
-        // Revoke all "until changed" shares when credential is updated
-        var untilChangedShares = await db.SharedCredentials
-            .Where(s => s.CredentialId == id && s.UntilChanged && !s.IsRevoked)
-            .ToListAsync();
-        foreach (var share in untilChangedShares)
-        {
-            share.IsRevoked = true;
-            share.RevokedAt = DateTime.UtcNow;
-        }
+        await access.PropagateDataChangeAsync([(cred, previousIv, keyUnchanged)], userId);
 
         await db.SaveChangesAsync();
         await audit.LogAsync(userId, AuditActions.CredentialUpdated, "Credential", id, cred.Type, GetIp());
 
-        var updated = await ToDtoQuery(db.Credentials).FirstAsync(c => c.Id == id);
+        var updated = isOwner
+            ? await ToDtoQuery(db.Credentials).FirstAsync(c => c.Id == id)
+            : (await access.GetSharedAsync(userId, role, s => s.CredentialId == id)).First();
 
         return Ok(ApiResponse<CredentialDto>.Ok(updated));
     }
@@ -157,15 +206,30 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
         if (!req.UpdateFolder && !req.UpdateCredentialGroup && !req.UpdateExpiry)
             return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("NO_CHANGE", "Nothing to update."));
 
-        if (req.UpdateFolder && !await IsFolderAccessibleAsync(req.FolderId, userId))
-            return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("INVALID_FOLDER", "Folder not found or not accessible."));
+        if (req.UpdateFolder && !await FolderExistsAsync(req.FolderId, userId))
+            return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("INVALID_FOLDER", "Folder not found."));
 
-        if (req.UpdateCredentialGroup && !await IsCredentialGroupAccessibleAsync(req.CredentialGroupId, userId))
-            return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found or not accessible."));
+        if (req.UpdateCredentialGroup && !await CredentialGroupExistsAsync(req.CredentialGroupId, userId))
+            return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("INVALID_CREDENTIAL_GROUP", "Credential group not found."));
 
-        var creds = await db.Credentials
-            .Where(c => req.CredentialIds.Contains(c.Id) && c.OwnerId == userId)
+        var creds = await access.Editable(userId, await access.GetRoleAsync(userId))
+            .Where(c => req.CredentialIds.Contains(c.Id))
             .ToListAsync();
+
+        // Someone else's credential can't go into this user's private folder/group (its owner would
+        // lose sight of it), nor be taken out of one its owner keeps private. Those are skipped.
+        var toPrivate = await IsPrivateTargetAsync(
+            req.UpdateFolder ? req.FolderId : null, req.UpdateCredentialGroup ? req.CredentialGroupId : null);
+        var blocked = new HashSet<Guid>();
+        foreach (var cred in creds.Where(c => c.OwnerId != userId))
+        {
+            var (folderHidden, groupHidden) = await HiddenPlacementAsync(cred.Id, userId);
+            if (toPrivate || (req.UpdateFolder && folderHidden) || (req.UpdateCredentialGroup && groupHidden))
+                blocked.Add(cred.Id);
+        }
+        if (blocked.Count > 0 && blocked.Count == creds.Count)
+            return Conflict(ApiResponse<BulkAssignResultDto>.Fail("PRIVATE_PLACEMENT", PrivatePlacementMessage));
+        creds.RemoveAll(c => blocked.Contains(c.Id));
 
         foreach (var cred in creds)
         {
@@ -268,29 +332,25 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
             return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("INVALID_DATA", "Encrypted data and IV are required."));
 
         var ids = req.Items.Select(i => i.Id).ToList();
-        var creds = await db.Credentials
-            .Where(c => ids.Contains(c.Id) && c.OwnerId == userId)
-            .ToListAsync();
         var byId = req.Items.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.Last());
+        var creds = (await access.Editable(userId, await access.GetRoleAsync(userId))
+                .Where(c => ids.Contains(c.Id))
+                .ToListAsync())
+            .Where(c => byId[c.Id].ExpectedDataIv == null || byId[c.Id].ExpectedDataIv == c.DataIv)
+            .ToList();
 
+        var changes = new List<(Credential, string, bool)>();
         foreach (var cred in creds)
         {
             var item = byId[cred.Id];
+            changes.Add((cred, cred.DataIv, true));
             cred.EncryptedData = item.EncryptedData;
             cred.DataIv = item.DataIv;
             cred.UpdatedAt = DateTime.UtcNow;
             cred.UpdatedById = userId;
         }
 
-        var credIds = creds.Select(c => c.Id).ToList();
-        var untilChangedShares = await db.SharedCredentials
-            .Where(s => credIds.Contains(s.CredentialId) && s.UntilChanged && !s.IsRevoked)
-            .ToListAsync();
-        foreach (var share in untilChangedShares)
-        {
-            share.IsRevoked = true;
-            share.RevokedAt = DateTime.UtcNow;
-        }
+        await access.PropagateDataChangeAsync(changes, userId);
 
         await db.SaveChangesAsync();
         await audit.LogAsync(userId, AuditActions.CredentialsBulkUpdated, "Credential", null,
@@ -312,8 +372,8 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
         if (req.CredentialIds.Count == 0)
             return BadRequest(ApiResponse<BulkAssignResultDto>.Fail("NO_CREDENTIALS", "No credentials selected."));
 
-        var creds = await db.Credentials
-            .Where(c => req.CredentialIds.Contains(c.Id) && c.OwnerId == userId)
+        var creds = await access.Manageable(userId, await access.GetRoleAsync(userId))
+            .Where(c => req.CredentialIds.Contains(c.Id))
             .ToListAsync();
 
         foreach (var cred in creds)
@@ -337,8 +397,8 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
     public async Task<ActionResult<ApiResponse<string>>> Delete(Guid id)
     {
         var userId = GetUserId();
-        var cred = await db.Credentials.FirstOrDefaultAsync(c => c.Id == id && c.OwnerId == userId);
-        if (cred == null) return NotFound(ApiResponse<string>.Fail("NOT_FOUND", "Credential not found."));
+        var cred = await access.Manageable(userId, await access.GetRoleAsync(userId)).FirstOrDefaultAsync(c => c.Id == id);
+        if (cred == null) return NotFound(ApiResponse<string>.Fail("NOT_FOUND", "Credential not found, or you may not delete it."));
 
         cred.IsDeleted = true;
         cred.UpdatedAt = DateTime.UtcNow;
@@ -352,8 +412,7 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
     public async Task<ActionResult<ApiResponse<string>>> LogCopy(Guid id, [FromQuery] string field = "password")
     {
         var userId = GetUserId();
-        var cred = await db.Credentials.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == id && c.OwnerId == userId);
+        var cred = await access.Visible(userId).AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
         if (cred == null) return NotFound();
 
         await audit.LogAsync(userId, AuditActions.CredentialCopied, "Credential", id, $"{cred.Type}:{field}", GetIp());
@@ -376,13 +435,15 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
             DataIv = c.DataIv,
             EncryptedCredentialKey = c.EncryptedCredentialKey,
             ExpiryDate = c.ExpiryDate,
-            FolderId = c.FolderId,
-            FolderName = c.Folder != null ? c.Folder.Name : null,
-            CredentialGroupId = c.CredentialGroupId,
-            CredentialGroupName = c.CredentialGroup != null ? c.CredentialGroup.Name : null,
+            FolderId = c.Folder != null && (!c.Folder.IsPrivate || c.Folder.OwnerId == c.OwnerId) ? c.FolderId : null,
+            FolderName = c.Folder != null && (!c.Folder.IsPrivate || c.Folder.OwnerId == c.OwnerId) ? c.Folder.Name : null,
+            CredentialGroupId = c.CredentialGroup != null && (!c.CredentialGroup.IsPrivate || c.CredentialGroup.OwnerId == c.OwnerId) ? c.CredentialGroupId : null,
+            CredentialGroupName = c.CredentialGroup != null && (!c.CredentialGroup.IsPrivate || c.CredentialGroup.OwnerId == c.OwnerId) ? c.CredentialGroup.Name : null,
             OwnerId = c.OwnerId,
             OwnerUsername = c.Owner != null ? c.Owner.Username : string.Empty,
             IsShared = c.Shares.Any(s => !s.IsRevoked),
+            CanEdit = true, // only ever applied to the caller's own credentials
+            CanManage = true,
             CreatedAt = c.CreatedAt,
             UpdatedAt = c.UpdatedAt,
             Tags = c.CredentialTags.Select(ct => new TagDto
@@ -403,17 +464,29 @@ public class CredentialsController(AppDbContext db, IAuditService audit) : Contr
             }).ToList()
         });
 
-    private async Task<bool> IsFolderAccessibleAsync(Guid? folderId, Guid userId) =>
-        !folderId.HasValue || await db.Folders.AnyAsync(f => f.Id == folderId && f.OwnerId == userId);
+    private const string PrivatePlacementMessage =
+        "A private folder or group can only hold its owner's own credentials, so this shared credential can't be moved.";
 
-    private async Task<bool> IsCredentialGroupAccessibleAsync(Guid? credentialGroupId, Guid userId)
+    /// <summary>Whether the credential sits in a private folder/group that this user can't see.</summary>
+    private async Task<(bool Folder, bool Group)> HiddenPlacementAsync(Guid credentialId, Guid userId)
     {
-        if (!credentialGroupId.HasValue) return true;
-        var group = await db.CredentialGroups.FirstOrDefaultAsync(cg => cg.Id == credentialGroupId);
-        if (group == null) return false;
-        if (group.OwnerId == userId) return true;
-        return group.GroupId != null && await db.GroupMembers.AnyAsync(gm => gm.GroupId == group.GroupId && gm.UserId == userId);
+        var hidden = await db.Credentials.Where(c => c.Id == credentialId).Select(c => new
+        {
+            Folder = c.Folder != null && c.Folder.IsPrivate && c.Folder.OwnerId != userId,
+            Group = c.CredentialGroup != null && c.CredentialGroup.IsPrivate && c.CredentialGroup.OwnerId != userId
+        }).FirstAsync();
+        return (hidden.Folder, hidden.Group);
     }
+
+    private async Task<bool> IsPrivateTargetAsync(Guid? folderId, Guid? credentialGroupId) =>
+        (folderId.HasValue && await db.Folders.AnyAsync(f => f.Id == folderId && f.IsPrivate))
+        || (credentialGroupId.HasValue && await db.CredentialGroups.AnyAsync(g => g.Id == credentialGroupId && g.IsPrivate));
+
+    private async Task<bool> FolderExistsAsync(Guid? folderId, Guid userId) =>
+        !folderId.HasValue || await access.VisibleFolders(userId).AnyAsync(f => f.Id == folderId);
+
+    private async Task<bool> CredentialGroupExistsAsync(Guid? credentialGroupId, Guid userId) =>
+        !credentialGroupId.HasValue || await access.VisibleGroups(userId).AnyAsync(cg => cg.Id == credentialGroupId);
 
     private Guid GetUserId() =>
         Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value

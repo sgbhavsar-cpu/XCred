@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using XCred.Core.DTOs.Common;
 using XCred.Core.Exceptions;
 
@@ -30,6 +31,8 @@ public class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddlewa
             NotFoundException => (404, "NOT_FOUND", ex.Message),
             ForbiddenException => (403, "FORBIDDEN", ex.Message),
             ConflictException => (409, "CONFLICT", ex.Message),
+            DbUpdateConcurrencyException => (409, "CREDENTIAL_CHANGED",
+                "Someone else changed this at the same time. Reload and try again."),
             UnauthorizedException => (401, "UNAUTHORIZED", ex.Message),
             _ => (500, "INTERNAL_ERROR", "An unexpected error occurred.")
         };

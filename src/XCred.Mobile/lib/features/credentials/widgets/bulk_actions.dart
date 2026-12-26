@@ -58,7 +58,9 @@ Future<void> bulkDeleteSelected(
     final result = await ref.read(vaultProvider.notifier).bulkDelete(ids);
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Deleted ${_plural(result.updated)}.')));
+          .showSnackBar(SnackBar(
+              content: Text('Deleted ${_plural(result.updated)}.'
+                  '${result.skipped > 0 ? ' Skipped ${result.skipped} you may not delete.' : ''}')));
     }
     onDone();
   } catch (_) {
@@ -184,7 +186,7 @@ class _BulkShareSheetState extends ConsumerState<_BulkShareSheet> {
               value: _userId,
               options: [
                 for (final u in users)
-                  PickOption<String?>(value: u.id, label: u.username, hint: u.email),
+                  PickOption<String?>(value: u.id, label: u.username, hint: u.pickerHint),
               ],
               onChanged: (v) => setState(() => _userId = v),
             ),

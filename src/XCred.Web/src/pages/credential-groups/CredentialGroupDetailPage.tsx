@@ -7,19 +7,22 @@ import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { decryptCredentialData } from '@/lib/vault';
 import { credentialTypeLabel, credentialTypeIcon } from '@/lib/utils';
+import { apiErrorMessage } from '@/lib/apiError';
+import { PrivacyButton, PrivateBadge, confirmPrivacyChange } from '@/components/Privacy';
+import type { PrivacyInfo } from '@/components/Privacy';
 
 interface MemberCredential {
   id: string; type: string; encryptedData: string; dataIv: string; encryptedCredentialKey: string;
-  expiryDate: string | null; folderId: string | null;
+  expiryDate: string | null; folderId: string | null; ownerId: string; ownerUsername: string; canEdit: boolean;
   tags: Array<{ id: string; name: string; color: string }>;
 }
 
-interface GroupDetail {
+interface GroupDetail extends PrivacyInfo {
   id: string; name: string; icon: string; credentialCount: number;
   credentials: MemberCredential[];
 }
 
-interface CredentialListItem { id: string; type: string; credentialGroupId: string | null }
+interface CredentialListItem { id: string; type: string; credentialGroupId: string | null; canEdit: boolean }
 
 interface GroupCandidate {
   id: string; type: string; credentialGroupId: string | null;
@@ -29,7 +32,7 @@ interface GroupCandidate {
 export default function CredentialGroupDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { privateKey } = useAuthStore();
+  const { privateKey, user } = useAuthStore();
 
   const [group, setGroup] = useState<GroupDetail | null>(null);
   const [names, setNames] = useState<Map<string, string>>(new Map());
@@ -70,9 +73,9 @@ export default function CredentialGroupDetailPage() {
 
   const openAddModal = async () => {
     try {
-      const res = await api.get('/credentials');
+      const res = await api.get('/credentials', { params: { includeShared: true } });
       const all: CredentialListItem[] = res.data.data;
-      const available = all.filter(c => c.credentialGroupId !== id);
+      const available = all.filter(c => c.canEdit && c.credentialGroupId !== id);
       setCandidates(available);
 
       if (privateKey) {
@@ -97,36 +100,40 @@ export default function CredentialGroupDetailPage() {
   const assignToGroup = async (credentialId: string, targetGroupId: string | null) => {
     setBusy(true);
     try {
-      const res = await api.get(`/credentials/${credentialId}`);
-      const c = res.data.data;
-      await api.put(`/credentials/${credentialId}`, {
-        encryptedData: c.encryptedData,
-        dataIv: c.dataIv,
-        encryptedCredentialKey: c.encryptedCredentialKey,
-        expiryDate: c.expiryDate,
-        folderId: c.folderId,
-        credentialGroupId: targetGroupId,
-        tagIds: c.tags.map((t: { id: string }) => t.id),
+      // Metadata only: a full PUT would count as a content change and end "until changed" shares.
+      await api.patch('/credentials/bulk-assign', {
+        credentialIds: [credentialId], updateCredentialGroup: true, credentialGroupId: targetGroupId,
       });
       await load();
       setShowAdd(false);
       setSelectedCandidate('');
       toast.success(targetGroupId ? 'Credential added to group.' : 'Credential removed from group.');
-    } catch {
-      toast.error('Failed to update credential.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to update credential.'));
     } finally {
       setBusy(false);
     }
   };
 
+  const togglePrivacy = async () => {
+    if (!group || !confirmPrivacyChange('credential group', group.name, !group.isPrivate)) return;
+    try {
+      await api.put(`/credential-groups/${group.id}`, { name: group.name, icon: group.icon, isPrivate: !group.isPrivate });
+      await load();
+      toast.success(group.isPrivate ? 'Credential group is now public.' : 'Credential group is now private.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to update the credential group.'));
+    }
+  };
+
   const deleteGroup = async () => {
-    if (!group || !confirm(`Delete "${group.name}"? Its credentials will not be deleted, just unlinked.`)) return;
+    if (!group || !confirm(`Delete "${group.name}"${group.isPrivate ? '' : ' for everyone'}? Its credentials will not be deleted, just unlinked.`)) return;
     try {
       await api.delete(`/credential-groups/${group.id}`);
       toast.success('Credential group deleted.');
       navigate('/credentials');
-    } catch {
-      toast.error('Failed to delete credential group.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to delete credential group.'));
     }
   };
 
@@ -146,13 +153,19 @@ export default function CredentialGroupDetailPage() {
             <div className="flex items-center gap-2">
               <span className="text-2xl">{group.icon}</span>
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 break-words min-w-0">{group.name}</h1>
+              {group.isPrivate && <PrivateBadge />}
             </div>
             <p className="text-slate-500 text-sm mt-0.5">{group.credentialCount} credential{group.credentialCount !== 1 ? 's' : ''}</p>
           </div>
         </div>
-        <button onClick={deleteGroup} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
-          <Trash2 className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <PrivacyButton item={group} onToggle={togglePrivacy} />
+          {group.canManage && (
+            <button onClick={deleteGroup} title="Delete group" className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden mb-4">
@@ -182,7 +195,7 @@ export default function CredentialGroupDetailPage() {
                   <span className="text-xl shrink-0">{credentialTypeIcon(c.type)}</span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-800 truncate">{names.get(c.id) ?? '…'}</p>
-                    <p className="text-xs text-slate-400">{credentialTypeLabel(c.type)}</p>
+                    <p className="text-xs text-slate-400">{credentialTypeLabel(c.type)}{c.ownerId !== user?.id && ` · from ${c.ownerUsername}`}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -190,10 +203,12 @@ export default function CredentialGroupDetailPage() {
                     className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="View">
                     <Eye className="w-4 h-4" />
                   </button>
-                  <button onClick={() => assignToGroup(c.id, null)} disabled={busy}
-                    className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50" title="Remove from group">
-                    <X className="w-4 h-4" />
-                  </button>
+                  {c.canEdit && (
+                    <button onClick={() => assignToGroup(c.id, null)} disabled={busy}
+                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50" title="Remove from group">
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

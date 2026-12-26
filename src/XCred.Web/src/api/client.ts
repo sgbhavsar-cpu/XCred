@@ -42,8 +42,9 @@ api.interceptors.response.use(
 
       try {
         const res = await axios.post(`${API_BASE}/auth/refresh`, { refreshToken }, { withCredentials: true });
-        const { accessToken, refreshToken: newRefresh } = res.data.data;
+        const { accessToken, refreshToken: newRefresh, user } = res.data.data;
         useAuthStore.getState().setTokens(accessToken, newRefresh);
+        if (user) useAuthStore.getState().setUser(user); // picks up a role changed by an admin
         processQueue(null, accessToken);
         original.headers.Authorization = `Bearer ${accessToken}`;
         return api(original);

@@ -8,13 +8,14 @@ using XCred.Core.DTOs.Sharing;
 using XCred.Core.Entities;
 using XCred.Core.Interfaces;
 using XCred.Infrastructure.Data;
+using XCred.Infrastructure.Services;
 
 namespace XCred.Api.Controllers;
 
 [Authorize]
 [ApiController]
 [Route("api/shares")]
-public class SharesController(AppDbContext db, IAuditService audit, IEmailService email) : ControllerBase
+public class SharesController(AppDbContext db, IAuditService audit, IEmailService email, VaultAccessService access) : ControllerBase
 {
     [HttpGet("shared-with-me")]
     public async Task<ActionResult<ApiResponse<IEnumerable<SharedCredentialDto>>>> GetSharedWithMe()
@@ -49,7 +50,9 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
             .Include(s => s.SharedWithUser)
             .Include(s => s.SharedWithGroup)
             .Include(s => s.Credential)
-            .Where(s => s.SharedById == userId && !s.IsRevoked)
+            // Includes shares an admin made of this user's credentials: the owner must be able to
+            // see and stop everyone's access to what they own.
+            .Where(s => (s.SharedById == userId || s.Credential.OwnerId == userId) && !s.IsRevoked)
             .ToListAsync();
 
         return Ok(ApiResponse<IEnumerable<SharedCredentialDto>>.Ok(shares.Select(MapToDto)));
@@ -59,7 +62,8 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
     public async Task<ActionResult<ApiResponse<SharedCredentialDto>>> Share(Guid credentialId, [FromBody] ShareCredentialRequest req)
     {
         var userId = GetUserId();
-        var cred = await db.Credentials.FirstOrDefaultAsync(c => c.Id == credentialId && c.OwnerId == userId);
+        var cred = await access.Manageable(userId, await access.GetRoleAsync(userId))
+            .FirstOrDefaultAsync(c => c.Id == credentialId);
         if (cred == null) return NotFound(ApiResponse<SharedCredentialDto>.Fail("NOT_FOUND", "Credential not found."));
 
         if (req.SharedWithUserId == null && req.SharedWithGroupId == null)
@@ -67,6 +71,9 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
 
         if (req.SharedWithUserId == userId)
             return BadRequest(ApiResponse<SharedCredentialDto>.Fail("INVALID_REQUEST", "Cannot share with yourself."));
+
+        if (req.SharedWithUserId == cred.OwnerId)
+            return BadRequest(ApiResponse<SharedCredentialDto>.Fail("INVALID_REQUEST", "That user already owns this credential."));
 
         if (req.SharedWithUserId.HasValue && !await db.Users.AnyAsync(u => u.Id == req.SharedWithUserId && u.IsActive))
             return NotFound(ApiResponse<SharedCredentialDto>.Fail("USER_NOT_FOUND", "User not found."));
@@ -81,7 +88,7 @@ public class SharesController(AppDbContext db, IAuditService audit, IEmailServic
         {
             var existing = await db.SharedCredentials
                 .Include(s => s.SharedBy).Include(s => s.SharedWithUser).Include(s => s.SharedWithGroup).Include(s => s.Credential)
-                .FirstOrDefaultAsync(s => s.CredentialId == credentialId && s.SharedById == userId
+                .FirstOrDefaultAsync(s => s.CredentialId == credentialId
                     && s.SharedWithUserId == req.SharedWithUserId && !s.IsRevoked);
             if (existing != null)
             {

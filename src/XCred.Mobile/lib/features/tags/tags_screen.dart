@@ -209,7 +209,9 @@ class _TagsScreenState extends ConsumerState<TagsScreen> {
     final byTag = <String, List<CredentialListItem>>{};
     final untagged = <CredentialListItem>[];
     if (vault != null) {
+      final myId = ref.watch(authSessionProvider)?.userId;
       for (final c in vault.credentials) {
+        if (c.ownerId != myId) continue; // tags are personal: they only apply to own credentials
         if (!_matchesSearch(c, vault.decrypted)) continue;
         if (c.tags.isEmpty) {
           untagged.add(c);

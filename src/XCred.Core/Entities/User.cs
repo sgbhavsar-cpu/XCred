@@ -15,7 +15,7 @@ public class User
     public string EncryptedPrivateKey { get; set; } = string.Empty;
     public string PrivateKeyIv { get; set; } = string.Empty;
 
-    public string Role { get; set; } = Constants.Roles.User;
+    public string Role { get; set; } = Constants.Roles.ReadOnly;
     public bool IsActive { get; set; } = true;
     public bool IsApproved { get; set; } = false;
 

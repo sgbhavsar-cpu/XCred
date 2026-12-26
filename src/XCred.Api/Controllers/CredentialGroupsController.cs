@@ -9,57 +9,49 @@ using XCred.Core.DTOs.Credentials;
 using XCred.Core.Entities;
 using XCred.Core.Interfaces;
 using XCred.Infrastructure.Data;
+using XCred.Infrastructure.Services;
 
 namespace XCred.Api.Controllers;
 
+/// <summary>Like folders, credential groups are common to the whole organisation: everyone sees all
+/// of them (except other people's private ones), but only the credentials they own or that are shared with them.</summary>
 [Authorize]
 [ApiController]
 [Route("api/credential-groups")]
-public class CredentialGroupsController(AppDbContext db, IAuditService audit) : ControllerBase
+public class CredentialGroupsController(AppDbContext db, IAuditService audit, VaultAccessService access) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<ApiResponse<IEnumerable<CredentialGroupDto>>>> GetAll()
     {
         var userId = GetUserId();
-        var myTeamIds = await db.GroupMembers.Where(gm => gm.UserId == userId).Select(gm => gm.GroupId).ToListAsync();
+        var role = await access.GetRoleAsync(userId);
 
-        // Projected rather than .Include()-d: only the credential COUNT is needed here, and a
-        // projection lets EF Core translate that into a SQL subquery instead of loading every
-        // credential row in every group just to call .Count() on them in memory.
-        var groups = await db.CredentialGroups
-            .AsNoTracking()
-            .Where(cg => cg.OwnerId == userId || (cg.GroupId != null && myTeamIds.Contains(cg.GroupId.Value)))
-            .OrderBy(cg => cg.Name)
-            .Select(cg => new CredentialGroupDto
-            {
-                Id = cg.Id,
-                Name = cg.Name,
-                Icon = cg.Icon,
-                GroupId = cg.GroupId,
-                CredentialCount = cg.Credentials.Count,
-                CreatedAt = cg.CreatedAt,
-                UpdatedAt = cg.UpdatedAt
-            })
-            .ToListAsync();
+        var counts = await access.Visible(userId)
+            .Where(c => c.CredentialGroupId.HasValue)
+            .GroupBy(c => c.CredentialGroupId!.Value)
+            .Select(g => new { GroupId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.GroupId, x => x.Count);
 
-        return Ok(ApiResponse<IEnumerable<CredentialGroupDto>>.Ok(groups));
+        var groups = await access.VisibleGroups(userId).AsNoTracking().OrderBy(cg => cg.Name).ToListAsync();
+
+        return Ok(ApiResponse<IEnumerable<CredentialGroupDto>>.Ok(
+            groups.Select(cg => MapToDto(cg, counts.GetValueOrDefault(cg.Id), role, userId))));
     }
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ApiResponse<CredentialGroupDetailDto>>> GetById(Guid id)
     {
         var userId = GetUserId();
-        var group = await db.CredentialGroups.AsNoTracking().FirstOrDefaultAsync(cg => cg.Id == id);
+        var group = await access.VisibleGroups(userId).AsNoTracking().FirstOrDefaultAsync(cg => cg.Id == id);
 
         if (group == null) return NotFound(ApiResponse<CredentialGroupDetailDto>.Fail("NOT_FOUND", "Credential group not found."));
-        if (!await CanAccessAsync(group, userId)) return Forbid();
+        var role = await access.GetRoleAsync(userId);
 
         // Projected instead of .Include()-d: see CredentialsController.ToDtoQuery for why —
         // attachments carry their full file content alongside metadata, and this view never
         // uses it.
         var credentials = await db.Credentials.AsNoTracking()
-            .Where(c => c.CredentialGroupId == id)
-            .OrderBy(c => c.Type)
+            .Where(c => c.CredentialGroupId == id && c.OwnerId == userId)
             .Select(c => new CredentialDto
             {
                 Id = c.Id,
@@ -68,11 +60,13 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit) : 
                 DataIv = c.DataIv,
                 EncryptedCredentialKey = c.EncryptedCredentialKey,
                 ExpiryDate = c.ExpiryDate,
-                FolderId = c.FolderId,
-                FolderName = c.Folder != null ? c.Folder.Name : null,
+                FolderId = c.Folder != null && (!c.Folder.IsPrivate || c.Folder.OwnerId == c.OwnerId) ? c.FolderId : null,
+                FolderName = c.Folder != null && (!c.Folder.IsPrivate || c.Folder.OwnerId == c.OwnerId) ? c.Folder.Name : null,
                 OwnerId = c.OwnerId,
                 OwnerUsername = c.Owner != null ? c.Owner.Username : string.Empty,
                 IsShared = c.Shares.Any(s => !s.IsRevoked),
+                CanEdit = true,
+                CanManage = true,
                 CreatedAt = c.CreatedAt,
                 UpdatedAt = c.UpdatedAt,
                 Tags = c.CredentialTags.Select(ct => new TagDto { Id = ct.Tag.Id, Name = ct.Tag.Name, Color = ct.Tag.Color }).ToList(),
@@ -88,6 +82,8 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit) : 
                 }).ToList()
             })
             .ToListAsync();
+        credentials.AddRange(await access.GetSharedAsync(userId, role, s => s.Credential.CredentialGroupId == id));
+        credentials = [.. credentials.OrderBy(c => c.Type)];
 
         var dto = new CredentialGroupDetailDto
         {
@@ -96,6 +92,9 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit) : 
             Icon = group.Icon,
             GroupId = group.GroupId,
             CredentialCount = credentials.Count,
+            CanManage = VaultAccessService.CanManageContainer(role, group.OwnerId, userId, group.IsPrivate),
+            IsPrivate = group.IsPrivate,
+            IsOwner = group.OwnerId == userId,
             CreatedAt = group.CreatedAt,
             UpdatedAt = group.UpdatedAt,
             Credentials = credentials
@@ -108,6 +107,10 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit) : 
     public async Task<ActionResult<ApiResponse<CredentialGroupDto>>> Create([FromBody] CreateCredentialGroupRequest req)
     {
         var userId = GetUserId();
+        var role = await access.GetRoleAsync(userId);
+
+        if (!Roles.CanMaintain(role))
+            return StatusCode(403, ApiResponse<CredentialGroupDto>.Fail("FORBIDDEN", "Only an Admin or Maintainer can create credential groups."));
 
         if (string.IsNullOrWhiteSpace(req.Name))
             return BadRequest(ApiResponse<CredentialGroupDto>.Fail("INVALID_NAME", "Name is required."));
@@ -119,71 +122,97 @@ public class CredentialGroupsController(AppDbContext db, IAuditService audit) : 
         {
             Name = req.Name.Trim(),
             Icon = string.IsNullOrWhiteSpace(req.Icon) ? "🏦" : req.Icon,
-            OwnerId = req.GroupId.HasValue ? null : userId,
-            GroupId = req.GroupId
+            OwnerId = userId,
+            GroupId = req.GroupId,
+            IsPrivate = req.IsPrivate
         };
 
         db.CredentialGroups.Add(group);
         await db.SaveChangesAsync();
-        await audit.LogAsync(userId, AuditActions.CredentialGroupCreated, "CredentialGroup", group.Id, group.Name, GetIp());
+        await audit.LogAsync(userId, AuditActions.CredentialGroupCreated, "CredentialGroup", group.Id, AuditName(group), GetIp());
 
-        return CreatedAtAction(nameof(GetById), new { id = group.Id }, ApiResponse<CredentialGroupDto>.Ok(MapToDto(group)));
+        return CreatedAtAction(nameof(GetById), new { id = group.Id }, ApiResponse<CredentialGroupDto>.Ok(MapToDto(group, 0, role, userId)));
     }
 
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponse<CredentialGroupDto>>> Update(Guid id, [FromBody] UpdateCredentialGroupRequest req)
     {
         var userId = GetUserId();
-        var group = await db.CredentialGroups.Include(cg => cg.Credentials).FirstOrDefaultAsync(cg => cg.Id == id);
+        var role = await access.GetRoleAsync(userId);
+        var group = await access.VisibleGroups(userId).FirstOrDefaultAsync(cg => cg.Id == id);
         if (group == null) return NotFound(ApiResponse<CredentialGroupDto>.Fail("NOT_FOUND", "Credential group not found."));
-        if (!await CanAccessAsync(group, userId)) return Forbid();
+        if (!VaultAccessService.CanManageContainer(role, group.OwnerId, userId, group.IsPrivate))
+            return StatusCode(403, ApiResponse<CredentialGroupDto>.Fail("FORBIDDEN", "Only an Admin, or the Maintainer who created this group, can change it."));
 
         if (string.IsNullOrWhiteSpace(req.Name))
             return BadRequest(ApiResponse<CredentialGroupDto>.Fail("INVALID_NAME", "Name is required."));
 
+        if (req.IsPrivate == true && !group.IsPrivate)
+        {
+            if (group.OwnerId != userId)
+                return StatusCode(403, ApiResponse<CredentialGroupDto>.Fail("FORBIDDEN", "Only the person who created this group can make it private."));
+            if (await db.Credentials.AnyAsync(c => c.CredentialGroupId == id && c.OwnerId != userId))
+                return Conflict(ApiResponse<CredentialGroupDto>.Fail("GROUP_IN_USE",
+                    "This group can't be private because it holds credentials that belong to other users."));
+        }
+        else if (req.IsPrivate == false && group.IsPrivate && !Roles.CanMaintain(role))
+            return StatusCode(403, ApiResponse<CredentialGroupDto>.Fail("FORBIDDEN", "Only an Admin or Maintainer can make a group public."));
+
+        group.IsPrivate = req.IsPrivate ?? group.IsPrivate;
         group.Name = req.Name.Trim();
         group.Icon = string.IsNullOrWhiteSpace(req.Icon) ? group.Icon : req.Icon;
         group.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
-        await audit.LogAsync(userId, AuditActions.CredentialGroupUpdated, "CredentialGroup", id, group.Name, GetIp());
+        await audit.LogAsync(userId, AuditActions.CredentialGroupUpdated, "CredentialGroup", id, AuditName(group), GetIp());
 
-        return Ok(ApiResponse<CredentialGroupDto>.Ok(MapToDto(group)));
+        var count = await access.Visible(userId).CountAsync(c => c.CredentialGroupId == id);
+        return Ok(ApiResponse<CredentialGroupDto>.Ok(MapToDto(group, count, role, userId)));
     }
 
     [HttpDelete("{id:guid}")]
     public async Task<ActionResult<ApiResponse<string>>> Delete(Guid id)
     {
         var userId = GetUserId();
-        var group = await db.CredentialGroups.FirstOrDefaultAsync(cg => cg.Id == id);
+        var group = await access.VisibleGroups(userId).FirstOrDefaultAsync(cg => cg.Id == id);
         if (group == null) return NotFound(ApiResponse<string>.Fail("NOT_FOUND", "Credential group not found."));
-        if (!await CanAccessAsync(group, userId)) return Forbid();
+        var role = await access.GetRoleAsync(userId);
+        if (!VaultAccessService.CanManageContainer(role, group.OwnerId, userId, group.IsPrivate))
+            return StatusCode(403, ApiResponse<string>.Fail("FORBIDDEN", "Only an Admin, or the Maintainer who created this group, can delete it."));
 
-        // Unlink member credentials rather than deleting them
-        await db.Credentials
+        // Same rule as folders: a maintainer may not un-group other people's credentials.
+        if (role != Roles.Admin && await db.Credentials.AnyAsync(c => c.CredentialGroupId == id && c.OwnerId != userId))
+            return Conflict(ApiResponse<string>.Fail("GROUP_IN_USE",
+                "This group holds credentials that belong to other users. Ask an Admin to delete it."));
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        // Unlink member credentials rather than deleting them (soft-deleted ones too: their foreign
+        // key would otherwise block the delete)
+        await db.Credentials.IgnoreQueryFilters()
             .Where(c => c.CredentialGroupId == id)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.CredentialGroupId, (Guid?)null));
 
         db.CredentialGroups.Remove(group);
         await db.SaveChangesAsync();
-        await audit.LogAsync(userId, AuditActions.CredentialGroupDeleted, "CredentialGroup", id, group.Name, GetIp());
+        await transaction.CommitAsync();
+        await audit.LogAsync(userId, AuditActions.CredentialGroupDeleted, "CredentialGroup", id, AuditName(group), GetIp());
 
         return Ok(ApiResponse<string>.Ok("Credential group deleted."));
     }
 
-    private async Task<bool> CanAccessAsync(CredentialGroup group, Guid userId)
-    {
-        if (group.OwnerId == userId) return true;
-        if (group.GroupId == null) return false;
-        return await db.GroupMembers.AnyAsync(gm => gm.GroupId == group.GroupId && gm.UserId == userId);
-    }
+    // Admins read the audit log, so it must not reveal the name of a private group.
+    private static string AuditName(CredentialGroup group) => group.IsPrivate ? "(private group)" : group.Name;
 
-    private static CredentialGroupDto MapToDto(CredentialGroup cg) => new()
+    private static CredentialGroupDto MapToDto(CredentialGroup cg, int credentialCount, string role, Guid userId) => new()
     {
         Id = cg.Id,
         Name = cg.Name,
         Icon = cg.Icon,
         GroupId = cg.GroupId,
-        CredentialCount = cg.Credentials.Count,
+        CredentialCount = credentialCount,
+        CanManage = VaultAccessService.CanManageContainer(role, cg.OwnerId, userId, cg.IsPrivate),
+        IsPrivate = cg.IsPrivate,
+        IsOwner = cg.OwnerId == userId,
         CreatedAt = cg.CreatedAt,
         UpdatedAt = cg.UpdatedAt
     };

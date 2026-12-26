@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 using XCred.Core.Constants;
 using XCred.Core.DTOs.Common;
@@ -40,17 +41,24 @@ public class AdminController(AppDbContext db, IAuditService audit, IEmailService
     }
 
     [HttpPost("users/{id:guid}/approve")]
-    public async Task<ActionResult<ApiResponse<string>>> ApproveUser(Guid id)
+    public async Task<ActionResult<ApiResponse<string>>> ApproveUser(
+        Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SetRoleRequest? req = null)
     {
+        // Older clients approve without a body: grant the least privilege.
+        var role = req?.Role ?? Roles.ReadOnly;
+        if (!Roles.IsValid(role))
+            return BadRequest(ApiResponse<string>.Fail("INVALID_ROLE", "Role must be Admin, Maintainer or ReadOnly."));
+
         var user = await db.Users.FindAsync(id);
         if (user == null) return NotFound();
 
         user.IsApproved = true;
+        user.Role = role;
         await db.SaveChangesAsync();
-        await audit.LogAsync(GetUserId(), AuditActions.AccountApproved, "User", id, user.Username, GetIp());
+        await audit.LogAsync(GetUserId(), AuditActions.AccountApproved, "User", id, $"{user.Username} as {role}", GetIp());
         await email.SendAccountApprovedAsync(user.Email, user.Username);
 
-        return Ok(ApiResponse<string>.Ok("User approved."));
+        return Ok(ApiResponse<string>.Ok($"User approved as {role}."));
     }
 
     [HttpPost("users/{id:guid}/deactivate")]
@@ -83,14 +91,16 @@ public class AdminController(AppDbContext db, IAuditService audit, IEmailService
     [HttpPost("users/{id:guid}/role")]
     public async Task<ActionResult<ApiResponse<string>>> SetRole(Guid id, [FromBody] SetRoleRequest req)
     {
-        if (req.Role != Roles.Admin && req.Role != Roles.User)
-            return BadRequest(ApiResponse<string>.Fail("INVALID_ROLE", "Role must be Admin or User."));
+        if (!Roles.IsValid(req.Role))
+            return BadRequest(ApiResponse<string>.Fail("INVALID_ROLE", "Role must be Admin, Maintainer or ReadOnly."));
 
         var user = await db.Users.FindAsync(id);
         if (user == null) return NotFound();
 
+        var previous = user.Role;
         user.Role = req.Role;
         await db.SaveChangesAsync();
+        await audit.LogAsync(GetUserId(), AuditActions.RoleChanged, "User", id, $"{user.Username}: {previous} → {req.Role}", GetIp());
         return Ok(ApiResponse<string>.Ok($"Role updated to {req.Role}."));
     }
 

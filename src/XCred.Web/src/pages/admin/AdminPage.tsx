@@ -6,6 +6,8 @@ import toast from 'react-hot-toast';
 import { formatDateTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage, apiErrorCode } from '@/lib/apiError';
+import { ROLES, roleLabel } from '@/lib/roles';
+import type { Role } from '@/lib/roles';
 
 interface AdminUser {
   id: string; username: string; email: string; role: string;
@@ -44,10 +46,16 @@ export default function AdminPage() {
   useEffect(() => { loadData(); }, []);
   useEffect(() => { if (tab === 'audit') loadAudit(); }, [tab]);
 
-  const approve = async (id: string) => { await api.post(`/admin/users/${id}/approve`); toast.success('User approved.'); await loadData(); };
+  const approve = async (id: string, role: Role) => {
+    try {
+      await api.post(`/admin/users/${id}/approve`, { role });
+      toast.success(`User approved as ${roleLabel(role)}.`);
+      await loadData();
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to approve user.')); }
+  };
   const deactivate = async (id: string) => { if (!confirm('Deactivate this user?')) return; await api.post(`/admin/users/${id}/deactivate`); toast.success('Deactivated.'); await loadData(); };
   const activate = async (id: string) => { await api.post(`/admin/users/${id}/activate`); toast.success('Activated.'); await loadData(); };
-  const setRole = async (id: string, role: string) => { await api.post(`/admin/users/${id}/role`, { role }); toast.success(`Role → ${role}`); await loadData(); };
+  const setRole = async (id: string, role: string) => { await api.post(`/admin/users/${id}/role`, { role }); toast.success(`Role → ${roleLabel(role)}`); await loadData(); };
 
   const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode; badge?: number }> = [
     { key: 'users', label: 'All Users', icon: <Users className="w-4 h-4" /> },
@@ -101,7 +109,10 @@ export default function AdminPage() {
   );
 }
 
-function PendingTab({ users, onApprove }: { users: AdminUser[]; onApprove: (id: string) => void }) {
+function PendingTab({ users, onApprove }: { users: AdminUser[]; onApprove: (id: string, role: Role) => void }) {
+  // Least privilege unless the admin picks something else.
+  const [roles, setRoles] = useState<Record<string, Role>>({});
+  const roleOf = (id: string): Role => roles[id] ?? 'ReadOnly';
   if (users.length === 0) return (
     <div className="text-center py-16 text-slate-400">
       <UserCheck className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -110,17 +121,25 @@ function PendingTab({ users, onApprove }: { users: AdminUser[]; onApprove: (id: 
   );
   return (
     <div className="space-y-3">
+      <ul className="text-xs text-slate-500 space-y-0.5">
+        {ROLES.map(r => <li key={r.value}><strong className="text-slate-700">{r.label}</strong>: {r.description}</li>)}
+      </ul>
       {users.map(u => (
-        <div key={u.id} className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+        <div key={u.id} data-testid="pending-user" className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-semibold text-slate-800">{u.username}</p>
             <p className="text-sm text-slate-400">{u.email}</p>
             <p className="text-xs text-slate-400 mt-0.5">Registered {formatDateTime(u.createdAt)}</p>
           </div>
-          <button onClick={() => onApprove(u.id)}
-            className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700 transition-colors">
-            <UserCheck className="w-4 h-4" /> Approve
-          </button>
+          <div className="flex items-center gap-2">
+            <Select className="w-36" ariaLabel={`Role for ${u.username}`} value={roleOf(u.id)}
+              onChange={v => setRoles(prev => ({ ...prev, [u.id]: v as Role }))}
+              options={ROLES.map(r => ({ value: r.value, label: r.label }))} />
+            <button onClick={() => onApprove(u.id, roleOf(u.id))}
+              className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700 transition-colors">
+              <UserCheck className="w-4 h-4" /> Approve
+            </button>
+          </div>
         </div>
       ))}
     </div>
@@ -150,8 +169,8 @@ function UsersTab({ users, onDeactivate, onActivate, onSetRole }: {
                 <p className="text-xs text-slate-400">{u.email}</p>
               </td>
               <td className="px-5 py-3">
-                <Select size="sm" className="w-28" ariaLabel={`Role for ${u.username}`} value={u.role} onChange={v => onSetRole(u.id, v)}
-                  options={[{ value: 'User', label: 'User' }, { value: 'Admin', label: 'Admin' }]} />
+                <Select size="sm" className="w-32" ariaLabel={`Role for ${u.username}`} value={u.role} onChange={v => onSetRole(u.id, v)}
+                  options={ROLES.map(r => ({ value: r.value, label: r.label }))} />
               </td>
               <td className="px-5 py-3">
                 <span className={cn('text-xs font-medium px-2 py-1 rounded-full',

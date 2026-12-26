@@ -16,12 +16,13 @@ import { cn } from '@/lib/utils';
 import { computeFieldLink, openSmartLink, linkTooltip, listItemLinkResolver } from '@/lib/links';
 import { parseAccounts, readAccounts } from '@/lib/accounts';
 import { apiErrorMessage } from '@/lib/apiError';
+import { roleLabel, roleOnShared } from '@/lib/roles';
 
 interface CredentialDetail {
   id: string; type: string; encryptedData: string; dataIv: string; encryptedCredentialKey: string;
   expiryDate: string | null; folderId: string | null; folderName: string | null;
   credentialGroupId: string | null; credentialGroupName: string | null;
-  ownerId: string; ownerUsername: string;
+  ownerId: string; ownerUsername: string; canEdit: boolean; canManage: boolean;
   createdAt: string; updatedAt: string;
   tags: Array<{ id: string; name: string; color: string }>;
   attachments: Array<{ id: string; encryptedFileName: string; fileNameIv: string; encryptedMimeType: string; mimeTypeIv: string; fileSizeBytes: number; uploadedAt: string }>;
@@ -29,12 +30,12 @@ interface CredentialDetail {
 
 interface AttachmentMeta { name: string; mime: string }
 
-interface PeerUser { id: string; username: string; email: string; publicKey: string }
+interface PeerUser { id: string; username: string; email: string; role: string; publicKey: string }
 
 export default function CredentialDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { privateKey, orgSettings } = useAuthStore();
+  const { privateKey, orgSettings, user } = useAuthStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [cred, setCred] = useState<CredentialDetail | null>(null);
@@ -270,22 +271,31 @@ export default function CredentialDetailPage() {
               <h1 data-field="name" className="text-xl sm:text-2xl font-bold text-slate-900 break-words min-w-0">{name}</h1>
               {isExpired && <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-medium">Expired</span>}
             </div>
-            <p className="text-slate-500 text-sm mt-0.5">{credentialTypeLabel(cred.type)}</p>
+            <p className="text-slate-500 text-sm mt-0.5">
+              {credentialTypeLabel(cred.type)}
+              {cred.ownerId !== user?.id && <span data-testid="shared-by"> · Shared by {cred.ownerUsername}{!cred.canEdit && ' (view only)'}</span>}
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-2 pl-8 sm:pl-0">
-          <button onClick={openShareModal}
-            className="flex items-center gap-1.5 px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
-            <Share2 className="w-4 h-4" /> Share
-          </button>
-          <button onClick={() => navigate(`/credentials/${id}/edit?returnTo=${encodeURIComponent(`/credentials/${id}`)}`)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition-colors">
-            <Edit2 className="w-4 h-4" /> Edit
-          </button>
-          <button onClick={handleDelete}
-            className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {cred.canManage && (
+            <button onClick={openShareModal}
+              className="flex items-center gap-1.5 px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+              <Share2 className="w-4 h-4" /> Share
+            </button>
+          )}
+          {cred.canEdit && (
+            <button onClick={() => navigate(`/credentials/${id}/edit?returnTo=${encodeURIComponent(`/credentials/${id}`)}`)}
+              className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition-colors">
+              <Edit2 className="w-4 h-4" /> Edit
+            </button>
+          )}
+          {cred.canManage && (
+            <button onClick={handleDelete}
+              className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -491,7 +501,7 @@ export default function CredentialDetailPage() {
               Attachments {cred.attachments.length > 0 && `(${cred.attachments.length})`}
             </span>
           </div>
-          <>
+          {cred.canEdit && <>
             <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
             <button
               onClick={() => fileInputRef.current?.click()}
@@ -501,7 +511,7 @@ export default function CredentialDetailPage() {
               <Upload className="w-3.5 h-3.5" />
               {uploading ? 'Encrypting…' : 'Add File'}
             </button>
-          </>
+          </>}
         </div>
 
         {cred.attachments.length === 0 ? (
@@ -531,10 +541,12 @@ export default function CredentialDetailPage() {
                     className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Download">
                     <Download className="w-4 h-4" />
                   </button>
-                  <button onClick={() => handleDeleteAttachment(att.id)}
-                    className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
-                    <X className="w-4 h-4" />
-                  </button>
+                  {cred.canEdit && (
+                    <button onClick={() => handleDeleteAttachment(att.id)}
+                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -560,7 +572,7 @@ export default function CredentialDetailPage() {
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Share With</label>
                 <Select value={shareWithId} onChange={setShareWithId} ariaLabel="Share with" placeholder="Select a user…"
-                  options={peers.map(p => ({ value: p.id, label: p.username, hint: `(${p.email})` }))} />
+                  options={peers.filter(p => p.id !== cred.ownerId).map(p => ({ value: p.id, label: p.username, hint: `(${p.email}) · ${roleLabel(p.role)}, ${roleOnShared(p.role)}` }))} />
                 {peers.length === 0 && (
                   <p className="text-xs text-slate-400 mt-1">No other users in the organisation.</p>
                 )}

@@ -42,6 +42,8 @@ public class BulkUpdateDataItem
     public Guid Id { get; set; }
     public string EncryptedData { get; set; } = string.Empty;
     public string DataIv { get; set; } = string.Empty;
+    /// <summary>See UpdateCredentialRequest.ExpectedDataIv; a stale item is skipped.</summary>
+    public string? ExpectedDataIv { get; set; }
 }
 
 

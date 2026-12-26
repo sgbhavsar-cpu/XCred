@@ -46,6 +46,8 @@ class CachedCredentialsTable extends Table {
   TextColumn get ownerId => text()();
   TextColumn get ownerUsername => text()();
   BoolColumn get isShared => boolean().withDefault(const Constant(false))();
+  BoolColumn get canEdit => boolean().withDefault(const Constant(true))();
+  BoolColumn get canManage => boolean().withDefault(const Constant(true))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
@@ -63,6 +65,8 @@ class CachedCredentialGroupsTable extends Table {
   TextColumn get icon => text()();
   TextColumn get teamGroupId => text().nullable()();
   IntColumn get credentialCount => integer().withDefault(const Constant(0))();
+  BoolColumn get canManage => boolean().withDefault(const Constant(true))();
+  BoolColumn get isPrivate => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -101,7 +105,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -113,6 +117,15 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 3) {
             await m.createTable(pendingMutationsTable);
+          }
+          // Below 2 the tables were created just above, already with these columns.
+          if (from >= 2 && from < 4) {
+            await m.addColumn(cachedCredentialsTable, cachedCredentialsTable.canEdit);
+            await m.addColumn(cachedCredentialsTable, cachedCredentialsTable.canManage);
+            await m.addColumn(cachedCredentialGroupsTable, cachedCredentialGroupsTable.canManage);
+          }
+          if (from >= 2 && from < 5) {
+            await m.addColumn(cachedCredentialGroupsTable, cachedCredentialGroupsTable.isPrivate);
           }
         },
       );
@@ -167,6 +180,8 @@ class AppDatabase extends _$AppDatabase {
               icon: r.icon,
               teamGroupId: r.teamGroupId,
               credentialCount: r.credentialCount,
+              canManage: r.canManage,
+              isPrivate: r.isPrivate,
             ))
         .toList();
   }
@@ -183,6 +198,8 @@ class AppDatabase extends _$AppDatabase {
                 icon: g.icon,
                 teamGroupId: Value(g.teamGroupId),
                 credentialCount: Value(g.credentialCount),
+                canManage: Value(g.canManage),
+                isPrivate: Value(g.isPrivate),
               )),
         );
       });
@@ -251,6 +268,8 @@ class AppDatabase extends _$AppDatabase {
         ownerId: r.ownerId,
         ownerUsername: r.ownerUsername,
         isShared: r.isShared,
+        canEdit: r.canEdit,
+        canManage: r.canManage,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         tags: (jsonDecode(r.tagsJson) as List<dynamic>)
@@ -273,6 +292,8 @@ class AppDatabase extends _$AppDatabase {
         ownerId: c.ownerId,
         ownerUsername: c.ownerUsername,
         isShared: Value(c.isShared),
+        canEdit: Value(c.canEdit),
+        canManage: Value(c.canManage),
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
         tagsJson: Value(jsonEncode(c.tags.map((t) => t.toJson()).toList())),

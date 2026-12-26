@@ -292,7 +292,7 @@ class _CredentialDetailScreenState extends ConsumerState<CredentialDetailScreen>
                   placeholder: 'Select a user…',
                   value: selectedUserId,
                   options: [
-                    for (final u in users) PickOption<String?>(value: u.id, label: u.username, hint: u.email),
+                    for (final u in users) PickOption<String?>(value: u.id, label: u.username, hint: u.pickerHint),
                   ],
                   onChanged: (v) => setDialogState(() => selectedUserId = v),
                 ),
@@ -410,7 +410,8 @@ class _CredentialDetailScreenState extends ConsumerState<CredentialDetailScreen>
         title: Text(_loading ? '' : (cred != null ? _name : 'Credential')),
         actions: [
           if (cred != null) ...[
-            IconButton(
+            if (cred.canEdit)
+              IconButton(
               icon: const Icon(Icons.edit_outlined),
               tooltip: 'Edit',
               onPressed: () async {
@@ -419,11 +420,12 @@ class _CredentialDetailScreenState extends ConsumerState<CredentialDetailScreen>
                 if (saved == true) _load();
               },
             ),
-            IconButton(
-              icon: const Icon(Icons.share_outlined),
-              tooltip: 'Share',
-              onPressed: _openShareSheet,
-            ),
+            if (cred.canManage)
+              IconButton(
+                icon: const Icon(Icons.share_outlined),
+                tooltip: 'Share',
+                onPressed: _openShareSheet,
+              ),
           ],
         ],
       ),
@@ -468,7 +470,12 @@ class _CredentialDetailScreenState extends ConsumerState<CredentialDetailScreen>
                       ],
                     ],
                   ),
-                  Text(credentialTypeLabel(cred.type),
+                  Text(
+                      [
+                        credentialTypeLabel(cred.type),
+                        if (cred.ownerId != ref.watch(authSessionProvider)?.userId)
+                          'From ${cred.ownerUsername}${cred.canEdit ? '' : ' (view only)'}',
+                      ].join(' · '),
                       style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
@@ -565,7 +572,7 @@ class _CredentialDetailScreenState extends ConsumerState<CredentialDetailScreen>
           ListTile(
             leading: const Icon(Icons.attach_file),
             title: Text('Attachments${cred.attachments.isNotEmpty ? ' (${cred.attachments.length})' : ''}'),
-            trailing: TextButton.icon(
+            trailing: !cred.canEdit ? null : TextButton.icon(
               onPressed: _uploading ? null : _uploadAttachment,
               icon: _uploading
                   ? const SizedBox(
@@ -595,11 +602,12 @@ class _CredentialDetailScreenState extends ConsumerState<CredentialDetailScreen>
                       tooltip: 'Download',
                       onPressed: () => _downloadAttachment(att),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      tooltip: 'Delete',
-                      onPressed: () => _deleteAttachment(att),
-                    ),
+                    if (cred.canEdit)
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        tooltip: 'Delete',
+                        onPressed: () => _deleteAttachment(att),
+                      ),
                   ],
                 ),
               ),

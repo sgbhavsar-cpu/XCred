@@ -26,6 +26,27 @@ test.describe('General UX: search clear, shared dropdown, quick-create "+", sele
     await expect(box).toHaveValue('');
   });
 
+  test('the "saved" pop-up sits bottom right and never blocks a click', async ({ page, request }) => {
+    await registerAndLoginFreshUser(page, request, 'uxtoast');
+    await createNote(page, 'Toast note');
+    const toast = page.getByRole('status').first();
+    await expect(toast).toBeVisible();
+    await page.waitForTimeout(400); // let it finish sliding in
+    const box = (await toast.boundingBox())!;
+    const view = page.viewportSize()!;
+    expect(box.y).toBeGreaterThan(view.height / 2);
+    expect(box.x).toBeGreaterThan(view.width / 2);
+    // Whatever is under the pop-up receives the click, not the pop-up itself.
+    const blocked = await toast.evaluate((el, [x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && (el.contains(hit) || hit.contains(el) && hit !== document.body && hit !== document.documentElement && hit.id !== 'root');
+    }, [box.x + box.width / 2, box.y + box.height / 2]);
+    expect(blocked).toBe(false);
+    // Straight on to the next one while the pop-up is still showing.
+    await page.getByRole('link', { name: 'Add Credential' }).or(page.getByRole('button', { name: 'Add Credential' })).first().click({ timeout: 1500 });
+    await expect(page).toHaveURL(/\/credentials\/new/);
+  });
+
   test('dropdown: search appears past 5 items, list is capped at ~6 rows and scrolls; + creates a folder inline', async ({ page, request }) => {
     await registerAndLoginFreshUser(page, request, 'uxselect');
     await goToNewCredentialForm(page);

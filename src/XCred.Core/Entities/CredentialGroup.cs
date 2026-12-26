@@ -9,7 +9,10 @@ public class CredentialGroup
     public string Name { get; set; } = string.Empty;
     public string Icon { get; set; } = "🏦";
 
+    // Groups are common to the whole organisation; the "owner" is just whoever created it.
     public Guid? OwnerId { get; set; }
+    // Visible only to its creator (not even to admins).
+    public bool IsPrivate { get; set; }
     public User? Owner { get; set; }
 
     public Guid? GroupId { get; set; }

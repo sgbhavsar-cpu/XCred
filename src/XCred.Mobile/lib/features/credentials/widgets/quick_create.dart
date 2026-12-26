@@ -5,6 +5,7 @@ import '../../../core/models/folder_tag_models.dart';
 import '../../../core/providers/vault_providers.dart';
 import '../../../core/widgets/option_picker.dart';
 import '../../../core/widgets/picker_field.dart';
+import '../../../core/widgets/privacy.dart';
 
 /// Small "make it right here" dialogs behind the "+" next to the Folder / Credential Group
 /// pickers, so a record can be created without leaving (and losing) the editor that needs it.
@@ -18,6 +19,7 @@ Future<String?> showCreateFolderDialog(
   final flat = flattenFolders(ref.read(folderTreeProvider).value ?? const <FolderNode>[]);
   final nameController = TextEditingController();
   String? parentId = defaultParentId;
+  var isPrivate = false;
 
   final created = await showDialog<bool>(
     context: context,
@@ -44,6 +46,12 @@ Future<String?> showCreateFolderDialog(
                 ],
                 onChanged: (v) => setDialogState(() => parentId = v),
               ),
+              const SizedBox(height: 8),
+              PrivateSwitch(
+                key: const ValueKey('quick_folder_private'),
+                value: isPrivate,
+                onChanged: (v) => setDialogState(() => isPrivate = v),
+              ),
             ],
           ),
         ),
@@ -57,7 +65,11 @@ Future<String?> showCreateFolderDialog(
   final name = nameController.text.trim();
   if (created != true || name.isEmpty) return null;
   try {
-    final id = await ref.read(folderRepositoryProvider).create(name: name, parentFolderId: parentId);
+    final id = await ref.read(folderRepositoryProvider).create(
+          name: name,
+          parentFolderId: parentId,
+          isPrivate: isPrivate,
+        );
     await ref.read(folderTreeProvider.notifier).refresh();
     return id;
   } catch (_) {
@@ -74,6 +86,7 @@ const kGroupIconOptions = ['🏦', '📧', '🌐', '📱', '🏢', '🚗', '🏥
 Future<String?> showCreateGroupDialog(BuildContext context, WidgetRef ref) async {
   final nameController = TextEditingController();
   var selectedIcon = kGroupIconOptions[0];
+  var isPrivate = false;
 
   final created = await showDialog<bool>(
     context: context,
@@ -102,6 +115,12 @@ Future<String?> showCreateGroupDialog(BuildContext context, WidgetRef ref) async
                 autofocus: true,
                 decoration: const InputDecoration(hintText: 'e.g. "HDFC Bank"'),
               ),
+              const SizedBox(height: 8),
+              PrivateSwitch(
+                key: const ValueKey('quick_group_private'),
+                value: isPrivate,
+                onChanged: (v) => setDialogState(() => isPrivate = v),
+              ),
             ],
           ),
         ),
@@ -115,7 +134,11 @@ Future<String?> showCreateGroupDialog(BuildContext context, WidgetRef ref) async
   final name = nameController.text.trim();
   if (created != true || name.isEmpty) return null;
   try {
-    final id = await ref.read(credentialGroupRepositoryProvider).create(name: name, icon: selectedIcon);
+    final id = await ref.read(credentialGroupRepositoryProvider).create(
+          name: name,
+          icon: selectedIcon,
+          isPrivate: isPrivate,
+        );
     await ref.read(credentialGroupsProvider.notifier).refresh();
     return id;
   } catch (_) {

@@ -15,6 +15,18 @@ export async function encryptCredentialData(
   return { encryptedData, dataIv, encryptedCredentialKey };
 }
 
+/** Encrypts an edited payload with the credential's EXISTING key. Edits must never mint a new key:
+ *  attachments and everyone the credential is shared with depend on the current one. */
+export async function reencryptCredentialData(
+  data: CredentialPayload,
+  encryptedCredentialKey: string,
+  userPrivateKey: CryptoKey
+): Promise<{ encryptedData: string; dataIv: string; encryptedCredentialKey: string }> {
+  const credentialKey = await decryptKeyWithPrivateKey(userPrivateKey, encryptedCredentialKey);
+  const { ciphertext: encryptedData, iv: dataIv } = await encrypt(credentialKey, JSON.stringify(data));
+  return { encryptedData, dataIv, encryptedCredentialKey };
+}
+
 export async function decryptCredentialData(
   encryptedData: string,
   dataIv: string,

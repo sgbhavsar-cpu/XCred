@@ -66,7 +66,7 @@ test.describe('Import', () => {
     const adminToken = (await adminLogin.json()).data.accessToken;
     const pending = await request.get('/api/admin/users?pendingOnly=true', { headers: { Authorization: `Bearer ${adminToken}` } });
     const pendingUser = (await pending.json()).data.find((u: any) => u.username === newUsername);
-    await request.post(`/api/admin/users/${pendingUser.id}/approve`, { headers: { Authorization: `Bearer ${adminToken}` } });
+    await request.post(`/api/admin/users/${pendingUser.id}/approve`, { headers: { Authorization: `Bearer ${adminToken}` }, data: { role: 'Maintainer' } });
 
     await page.locator('input[name="username"]').fill(newUsername);
     await page.locator('input[name="password"]').fill(LOGIN_PASSWORD);

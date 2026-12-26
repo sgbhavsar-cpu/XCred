@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import '../auth/roles.dart';
 import '../models/credential_models.dart';
 import '../models/folder_tag_models.dart';
 import '../vault/attachment_repository.dart';
@@ -19,6 +20,7 @@ import '../vault/credential_type_meta.dart';
 import '../vault/folder_repository.dart';
 import '../vault/tag_repository.dart';
 import 'core_providers.dart';
+import 'settings_providers.dart';
 import 'share_providers.dart';
 import 'sync_providers.dart';
 
@@ -41,6 +43,22 @@ final folderRepositoryProvider = Provider<FolderRepository>((ref) {
 final tagRepositoryProvider = Provider<TagRepository>((ref) {
   return TagRepository(ref.watch(apiClientProvider));
 });
+
+/// Our current role. Asked from the server once per session, because an admin may have changed
+/// it since the stored session was created; falls back to the session's own copy offline.
+final _myRoleProvider = FutureProvider<String?>((ref) async {
+  final session = ref.watch(authSessionProvider);
+  if (session == null) return null;
+  try {
+    return (await ref.read(settingsRepositoryProvider).getProfile()).role;
+  } catch (_) {
+    return session.role;
+  }
+});
+
+/// Whether to offer creating common folders and credential groups.
+final canMaintainProvider = Provider<bool>((ref) =>
+    canMaintain(ref.watch(_myRoleProvider).value ?? ref.watch(authSessionProvider)?.role));
 
 /// MOB-FOLD-01 — no offline cache (folders are metadata; re-fetched on every visit,
 /// matching the web app's own `loadFolders()`). Also used by the credential form's
@@ -199,7 +217,11 @@ class VaultNotifier extends AsyncNotifier<VaultState> {
       'expiryDate': item.expiryDate?.toIso8601String(),
       'folderId': item.folderId,
       'credentialGroupId': item.credentialGroupId,
-      'tagIds': item.tags.map((t) => t.id).toList(),
+      // Tags are personal, so a copy of someone else's credential starts without any.
+      'tagIds': [
+        if (item.ownerId == session.userId)
+          for (final t in item.tags) t.id
+      ],
     });
     await refresh();
     return newId;
@@ -249,17 +271,22 @@ class VaultNotifier extends AsyncNotifier<VaultState> {
   /// mirrors the web app's `bulkEdit`. Notes/custom fields live inside the encrypted blob, so
   /// each selected credential is decrypted, edited and re-encrypted here with its own existing
   /// key (sharing/wrapping is untouched) and written back in chunked requests. Metadata goes
-  /// through the cheap server-side bulk endpoints.
-  Future<int> bulkEdit({
+  /// through the cheap server-side bulk endpoints. View-only credentials are left out and
+  /// counted as skipped, as is anything somebody else edited since this list was loaded.
+  Future<BulkResult> bulkEdit({
     required List<String> credentialIds,
     required BulkEditChanges changes,
   }) async {
+    final requested = credentialIds.length;
     final session = ref.read(authSessionProvider);
     final repo = ref.read(credentialRepositoryProvider);
     final selected = [
       for (final c in state.value?.credentials ?? const <CredentialListItem>[])
-        if (credentialIds.contains(c.id)) c
+        if (credentialIds.contains(c.id) && c.canEdit) c
     ];
+    credentialIds = [for (final c in selected) c.id];
+    if (selected.isEmpty) return BulkResult(updated: 0, skipped: requested);
+    var stale = 0;
 
     if (changes.hasDataChange) {
       if (session == null) throw StateError('Vault is locked.');
@@ -271,10 +298,17 @@ class VaultNotifier extends AsyncNotifier<VaultState> {
             as Map<String, dynamic>;
         final edited = applyDataChanges(payload, changes);
         final enc = await crypto.encrypt(key, jsonEncode(edited));
-        items.add({'id': c.id, 'encryptedData': enc.ciphertextB64, 'dataIv': enc.ivB64});
+        items.add({
+          'id': c.id,
+          'encryptedData': enc.ciphertextB64,
+          'dataIv': enc.ivB64,
+          'expectedDataIv': c.dataIv,
+        });
       }
       for (var i = 0; i < items.length; i += 50) {
-        await repo.bulkUpdateData(items.sublist(i, i + 50 > items.length ? items.length : i + 50));
+        final r = await repo
+            .bulkUpdateData(items.sublist(i, i + 50 > items.length ? items.length : i + 50));
+        stale += r.skipped;
       }
     }
 
@@ -310,7 +344,10 @@ class VaultNotifier extends AsyncNotifier<VaultState> {
     }
 
     await refresh();
-    return selected.length;
+    return BulkResult(
+      updated: selected.length - stale,
+      skipped: requested - selected.length + stale,
+    );
   }
 
   /// Soft-deletes many credentials in one request.
@@ -338,6 +375,10 @@ class VaultNotifier extends AsyncNotifier<VaultState> {
     var failed = 0;
     for (final c in state.value?.credentials ?? const <CredentialListItem>[]) {
       if (!credentialIds.contains(c.id)) continue;
+      if (!c.canManage) {
+        failed++; // only the owner or an admin can share it
+        continue;
+      }
       try {
         final key = crypto.decryptKeyWithPrivateKey(session.privateKey, c.encryptedCredentialKey);
         final wrapped = await crypto.encryptKeyWithPublicKey(recipient.publicKey, key);

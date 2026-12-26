@@ -154,9 +154,9 @@ void main() {
         reason: 'The just-approved user must now appear in the Users list');
     expect(
         find.descendant(
-            of: userCardFinder, matching: find.widgetWithText(DropdownButtonFormField<String>, 'User')),
+            of: userCardFinder, matching: find.widgetWithText(DropdownButtonFormField<String>, 'Read-only')),
         findsOneWidget,
-        reason: 'A newly approved user must start with the User role');
+        reason: 'A user approved without picking a role must start as Read-only');
 
     await _tapVisible(tester,
         find.descendant(of: userCardFinder, matching: find.byType(DropdownButtonFormField<String>)));

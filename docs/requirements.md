@@ -33,13 +33,23 @@ XCred is a web-based, zero-knowledge credential vault for organizations. It allo
 - The **first user ever registered** automatically becomes an **Admin** and is auto-approved
   (organization bootstrap). Every subsequent registration is **pending approval by an admin**
   before first access.
+- The admin picks the new user's **role** while approving (default: Read-only) and can change it later.
 - Admin can deactivate or delete accounts.
 
 ### 3.2 Roles
-| Role  | Capabilities |
-|-------|-------------|
-| **Admin** | Manage users, approve registrations, view audit logs, manage organization-wide settings, manage groups |
-| **User**  | Manage own credentials, share credentials, participate in groups |
+| Role  | Common folders & credential groups | Credentials shared with them | Other |
+|-------|------------------------------------|------------------------------|-------|
+| **Admin** | Create; rename, move and delete any | View, edit, share, delete | Manage users, approve registrations, view audit logs, manage organization-wide settings and teams |
+| **Maintainer** | Create; rename, move and delete those they created | View, edit | — |
+| **Read-only** | View | View | — |
+
+- Whatever their role, everyone can add credentials and has full control over (edit, share,
+  delete) the ones they own.
+- A role never reveals a credential: because of the zero-knowledge model (§6.1) even an admin can
+  open only their own credentials and those shared with them.
+- The server checks the role stored in the database on every write, so a change applies at once.
+- Accounts with the earlier `User` role become **Read-only** on upgrade; an admin promotes the
+  ones who should be maintainers.
 
 ### 3.3 Login
 - Credentials: **username + login password + master password** (three fields on the login form).
@@ -128,14 +138,25 @@ built-in schema, so the type list above is a floor, not a ceiling.
 ## 5. Organization & Folder Structure
 
 ### 5.1 Folders
-- Users can create **nested folders** to organize credentials.
-- Folder structure is per-user (personal) or per-group (shared).
+- There is one tree of **nested folders**, common to the whole organisation. Everyone sees every
+  folder's name; inside it, each user sees only their own credentials and those shared with them.
+- Admins and maintainers create folders; see §3.2 for who may change them.
+- Deleting a folder unfiles its credentials and moves its subfolders up one level. A maintainer
+  can't delete a folder that still holds other people's credentials.
 - Drag-and-drop reordering and moving of credentials between folders.
+- A folder is **public** by default. Its creator can make it **private** (and public again): only
+  they see it then, not even an Admin does.
+  - Everything inside a private folder is private. A folder can't be made private while it holds
+    folders or credentials belonging to other users. Making it public leaves its subfolders private.
+  - A credential shared from a private folder reaches the recipient as unfiled; they can't move it.
+  - Private folder and group names are still plaintext in the database and in an Admin's full
+    system backup; the audit log shows "(private group)" instead of the name.
 
 ### 5.2 Tags
 - Tags are free-text labels applied to individual credentials.
 - Multiple tags per credential; global tag list shown for quick filtering.
 - Color-coded tags for visual organization.
+- Tags are personal: they apply to a user's own credentials and aren't visible to others.
 
 ### 5.3 Teams (formerly "Groups")
 - Admins and users can create **teams** of users (e.g., "DevOps", "Finance", "HR").
@@ -161,8 +182,8 @@ Tag loosely tying them together.
 - One `Mobile Banking / App PIN` credential (login PIN + transaction PIN)
 
 **Model:**
-- A Credential Group has a **Name** and an **Icon**, and is owned by a user (personal) or a
-  Team (shared), mirroring how Folders are owned today.
+- A Credential Group has a **Name** and an **Icon**, and is common to the whole organisation with
+  the same visibility and rights as folders, including the private setting (§5.1).
 - A credential's **Credential Group** is independent of its **Folder** — both are optional and
   can be set at the same time. Folder answers "where do I file this"; Credential Group answers
   "which real-world account/entity does this belong to." A credential can belong to at most
@@ -241,15 +262,22 @@ To enable sharing without exposing the master key:
 ### 7.1 Individual Sharing
 - A user can share any credential they own with another specific user or a group.
 - Share options:
-  - **Permission:** Read-only (default); Edit (optional, for future)
+  - **Permission:** follows the recipient's role (§3.2): Read-only views, Maintainer also edits,
+    Admin also shares and deletes
   - **Duration:** Share indefinitely, or set an expiry date/time for the share
   - **Until Changed:** Share is automatically revoked if the credential is modified by the owner
 - The recipient receives an in-app notification and email.
+- The credential appears for the recipient in its common folder / credential group.
+- An edit by anyone allowed to make it reaches the owner and all other recipients. An edit based
+  on an outdated copy is refused rather than overwriting the newer one.
+- Sharing a folder or credential group shares the credentials in it at that moment; ones added
+  later have to be shared separately.
 
 ### 7.2 Revocation
 - Owner can revoke any share at any time.
 - Share automatically expires per the configured duration.
-- If "Until Changed" is selected, modifying the credential removes access for all share recipients.
+- If "Until Changed" is selected, modifying the credential removes access for all such share recipients
+  (except the one who made the change).
 
 ### 7.3 Group Sharing
 - Credentials added to a group collection are accessible to all group members.
@@ -490,8 +518,8 @@ existing SQL-Server-backed installer continues to work unchanged.
 ### 17.1 Core Tables (Logical)
 - `Users` — id, username, email, password_hash, salt, public_key, encrypted_private_key, created_at, is_active, role
 - `Credentials` — id, owner_user_id, type, name_encrypted, data_encrypted, iv, auth_tag, folder_id, expiry_date, created_at, updated_at
-- `Folders` — id, user_id/group_id, name, parent_folder_id
-- `CredentialGroups` — id, name, icon, owner_user_id, team_group_id, created_at, updated_at (see §5.4)
+- `Folders` — id, user_id (creator)/group_id, name, parent_folder_id, is_private
+- `CredentialGroups` — id, name, icon, owner_user_id (creator), team_group_id, is_private, created_at, updated_at (see §5.4)
 - `Tags` — id, name, color, user_id
 - `CredentialTags` — credential_id, tag_id
 - `CredentialAttachments` — id, credential_id, filename_encrypted, data_encrypted, iv, size, mime_type_encrypted
@@ -627,7 +655,7 @@ The following are **not in scope for v1** but should be kept in mind during arch
 | 4 | Max file attachment size | 10 MB |
 | 5 | Admin-approved registration vs. fully open self-register | Admin approval required |
 | 6 | Whether users must accept a share or it is granted immediately | Granted immediately, with notification |
-| 7 | Whether edit-permission shares are in scope for v1 | Read-only only for v1 |
+| 7 | Whether edit-permission shares are in scope for v1 | Read-only for v1; since then decided by the recipient's role (§3.2) |
 | 8 | Color/branding preferences for the UI | dark themed colors with violate as primary colour |
 | 9 | Application name / logo | XCred (confirm) |
 

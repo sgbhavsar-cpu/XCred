@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/models/credential_models.dart';
 import '../../../core/models/folder_tag_models.dart';
+import '../../../core/providers/core_providers.dart';
 import '../../../core/providers/share_providers.dart';
 import '../../../core/providers/vault_providers.dart';
 import '../../../core/vault/credential_fields.dart';
@@ -49,7 +50,10 @@ class CredentialRow extends ConsumerWidget {
 
   Future<void> _openActions(BuildContext context, WidgetRef ref) async {
     final action =
-        await showCredentialActionsSheet(context, showCopyPassword: _hasPasswordField);
+        await showCredentialActionsSheet(context,
+            showCopyPassword: _hasPasswordField,
+            canEdit: cred.canEdit,
+            canManage: cred.canManage);
     if (action == null || !context.mounted) return;
 
     switch (action) {
@@ -110,7 +114,9 @@ class CredentialRow extends ConsumerWidget {
         await showFolderPickerSheet(context,
             tree: tree,
             currentFolderId: cred.folderId,
-            onCreate: () => showCreateFolderDialog(context, ref));
+            onCreate: ref.read(canMaintainProvider)
+                ? () => showCreateFolderDialog(context, ref)
+                : null);
     if (!picked || !context.mounted) return;
     if (folderId == cred.folderId) return;
     try {
@@ -135,7 +141,8 @@ class CredentialRow extends ConsumerWidget {
     final (picked, groupId) = await showGroupPickerSheet(context,
         groups: groups,
         currentGroupId: cred.credentialGroupId,
-        onCreate: () => showCreateGroupDialog(context, ref));
+        onCreate:
+            ref.read(canMaintainProvider) ? () => showCreateGroupDialog(context, ref) : null);
     if (!picked || !context.mounted) return;
     if (groupId == cred.credentialGroupId) return;
     try {
@@ -176,6 +183,8 @@ class CredentialRow extends ConsumerWidget {
     final subtitleParts = [
       credentialTypeLabel(cred.type),
       if (decrypted?.subtitle != null && decrypted!.subtitle!.isNotEmpty) decrypted!.subtitle!,
+      if (cred.ownerId != ref.watch(authSessionProvider)?.userId)
+        'From ${cred.ownerUsername}${cred.canEdit ? '' : ' (view only)'}',
     ];
 
     return ListTile(

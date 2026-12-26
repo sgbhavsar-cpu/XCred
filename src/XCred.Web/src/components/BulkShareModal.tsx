@@ -3,8 +3,9 @@ import { X, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import Select from '@/components/Select';
+import { roleLabel, roleOnShared } from '@/lib/roles';
 
-export interface ShareRecipient { id: string; username: string; email: string; publicKey: string }
+export interface ShareRecipient { id: string; username: string; email: string; role: string; publicKey: string }
 
 /** Share every selected credential with one user. The per-credential key re-wrapping happens in the
  *  browser (useDecryptedCredentials.bulkShare); this is just the recipient/expiry picker. */
@@ -51,7 +52,7 @@ export default function BulkShareModal({ count, title, onShare, onClose }: {
           <label className="block text-xs font-medium text-slate-500 mb-1">Share with</label>
           <Select value={shareWithId} onChange={setShareWithId} ariaLabel="Share with"
             placeholder={peers === null ? 'Loading…' : 'Select a user…'}
-            options={(peers ?? []).map(p => ({ value: p.id, label: p.username, hint: `(${p.email})` }))} />
+            options={(peers ?? []).map(p => ({ value: p.id, label: p.username, hint: `(${p.email}) · ${roleLabel(p.role)}, ${roleOnShared(p.role)}` }))} />
           {peers?.length === 0 && <p className="text-xs text-slate-400 mt-1">No other users in the organisation.</p>}
         </div>
 

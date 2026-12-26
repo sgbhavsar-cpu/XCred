@@ -8,13 +8,14 @@ using XCred.Core.DTOs.Credentials;
 using XCred.Core.Entities;
 using XCred.Core.Interfaces;
 using XCred.Infrastructure.Data;
+using XCred.Infrastructure.Services;
 
 namespace XCred.Api.Controllers;
 
 [Authorize]
 [ApiController]
 [Route("api/credentials/{credentialId:guid}/attachments")]
-public class AttachmentsController(AppDbContext db, IAuditService audit, IAppSettingService settings) : ControllerBase
+public class AttachmentsController(AppDbContext db, IAuditService audit, IAppSettingService settings, VaultAccessService access) : ControllerBase
 {
     // The global Kestrel MaxRequestBodySize (Program.cs) is 15MB, sized for ordinary JSON
     // requests. An attachment's base64-encoded ciphertext runs ~33% larger than the raw file,
@@ -27,8 +28,8 @@ public class AttachmentsController(AppDbContext db, IAuditService audit, IAppSet
     public async Task<ActionResult<ApiResponse<AttachmentDto>>> Upload(Guid credentialId, [FromBody] UploadAttachmentRequest req)
     {
         var userId = GetUserId();
-        var cred = await db.Credentials.FirstOrDefaultAsync(c => c.Id == credentialId && c.OwnerId == userId);
-        if (cred == null) return NotFound(ApiResponse<AttachmentDto>.Fail("NOT_FOUND", "Credential not found."));
+        if (!await access.Editable(userId, await access.GetRoleAsync(userId)).AnyAsync(c => c.Id == credentialId))
+            return NotFound(ApiResponse<AttachmentDto>.Fail("NOT_FOUND", "Credential not found, or you may only view it."));
 
         var maxMb = await settings.GetAsync(AppSettingKeys.MaxAttachmentSizeMb, 10);
         if (req.FileSizeBytes > maxMb * 1024 * 1024)
@@ -65,9 +66,7 @@ public class AttachmentsController(AppDbContext db, IAuditService audit, IAppSet
     public async Task<ActionResult<ApiResponse<AttachmentDataDto>>> Download(Guid credentialId, Guid attachmentId)
     {
         var userId = GetUserId();
-        var cred = await db.Credentials.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == credentialId && c.OwnerId == userId);
-        if (cred == null) return NotFound();
+        if (!await access.Visible(userId).AnyAsync(c => c.Id == credentialId)) return NotFound();
 
         var attachment = await db.CredentialAttachments.AsNoTracking()
             .FirstOrDefaultAsync(a => a.Id == attachmentId && a.CredentialId == credentialId);
@@ -92,8 +91,8 @@ public class AttachmentsController(AppDbContext db, IAuditService audit, IAppSet
     public async Task<ActionResult<ApiResponse<string>>> Delete(Guid credentialId, Guid attachmentId)
     {
         var userId = GetUserId();
-        var cred = await db.Credentials.FirstOrDefaultAsync(c => c.Id == credentialId && c.OwnerId == userId);
-        if (cred == null) return NotFound();
+        if (!await access.Editable(userId, await access.GetRoleAsync(userId)).AnyAsync(c => c.Id == credentialId))
+            return NotFound(ApiResponse<string>.Fail("NOT_FOUND", "Credential not found, or you may only view it."));
 
         var attachment = await db.CredentialAttachments
             .FirstOrDefaultAsync(a => a.Id == attachmentId && a.CredentialId == credentialId);

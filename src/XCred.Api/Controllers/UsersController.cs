@@ -28,6 +28,7 @@ public class UsersController(AppDbContext db) : ControllerBase
                 Id = u.Id,
                 Username = u.Username,
                 Email = u.Email,
+                Role = u.Role,
                 PublicKey = u.PublicKey
             })
             .ToListAsync();
@@ -59,5 +60,6 @@ public class UserSummaryDto
     public Guid Id { get; set; }
     public string Username { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
     public string PublicKey { get; set; } = string.Empty;
 }

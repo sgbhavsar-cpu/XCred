@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_response.dart';
+import '../../core/crypto/crypto_service.dart';
+import '../../core/models/credential_models.dart';
 import '../../core/providers/core_providers.dart';
 import '../../core/providers/vault_providers.dart';
 import '../../core/vault/accounts.dart';
@@ -99,7 +101,7 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
   String? _credentialGroupId;
   final Set<String> _selectedTagIds = {};
   DateTime? _expiryDate;
-  DateTime? _baseUpdatedAt;
+  CredentialListItem? _original; // when editing: what the edit is based on
   bool _loading;
   bool _saving = false;
   String? _error;
@@ -200,6 +202,10 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
         setState(() => _error = 'Credential not found.');
         return;
       }
+      if (!cred.canEdit) {
+        setState(() => _error = 'You can only view this credential.');
+        return;
+      }
       final crypto = ref.read(cryptoServiceProvider);
       final decrypted = await crypto.decryptCredentialFields(
         encryptedData: cred.encryptedData,
@@ -231,7 +237,7 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
         _notesController.text = (decrypted['notes'] as String?) ?? '';
         _folderId = cred.folderId;
         _credentialGroupId = cred.credentialGroupId;
-        _baseUpdatedAt = cred.updatedAt;
+        _original = cred;
         _selectedTagIds
           ..clear()
           ..addAll(cred.tags.map((t) => t.id));
@@ -284,6 +290,8 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
 
     final session = ref.read(authSessionProvider);
     if (session == null) return;
+    final original = _original;
+    if (widget.isEdit && original == null) return; // never loaded: nothing to base the edit on
 
     setState(() {
       _saving = true;
@@ -313,10 +321,24 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
       }
 
       final crypto = ref.read(cryptoServiceProvider);
-      final enc = await crypto.encryptCredentialFields(
-        payload: payload,
-        publicKeySpkiB64: session.publicKeySpkiB64,
-      );
+      final EncryptedCredential enc;
+      if (original == null) {
+        enc = await crypto.encryptCredentialFields(
+          payload: payload,
+          publicKeySpkiB64: session.publicKeySpkiB64,
+        );
+      } else {
+        // An edit keeps the credential's own key: its attachments are encrypted with it, and
+        // everyone it is shared with holds a wrapped copy of it.
+        final key =
+            crypto.decryptKeyWithPrivateKey(session.privateKey, original.encryptedCredentialKey);
+        final data = await crypto.encrypt(key, jsonEncode(payload));
+        enc = EncryptedCredential(
+          encryptedData: data.ciphertextB64,
+          dataIv: data.ivB64,
+          encryptedCredentialKey: original.encryptedCredentialKey,
+        );
+      }
 
       final body = {
         'type': _type,
@@ -327,10 +349,12 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
         'folderId': _folderId,
         'credentialGroupId': _credentialGroupId,
         'tagIds': _selectedTagIds.toList(),
+        // Refused if somebody else saved a change since we loaded it.
+        if (original != null) 'expectedDataIv': original.dataIv,
       };
 
       bool queuedOffline = false;
-      if (widget.isEdit) {
+      if (original != null) {
         // MOB-SYNC-02 — routed through the repository (not a direct PUT) so a network
         // failure queues the edit for later instead of surfacing an error; create stays
         // a direct online-only call (see credential_repository.dart's `update` doc for
@@ -338,7 +362,7 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
         final result = await ref.read(credentialRepositoryProvider).update(
               widget.credentialId!,
               body,
-              _baseUpdatedAt ?? DateTime.now(),
+              original.updatedAt,
             );
         queuedOffline = result.outcome == CredentialWriteOutcome.queuedOffline;
       } else {
@@ -765,6 +789,8 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
           children: [
             Text('Organisation', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 12),
+            // Tags are personal: on a credential shared with us they'd be its owner's.
+            if (_original == null || _original!.ownerId == ref.read(authSessionProvider)?.userId) ...[
             Text('Tags', style: Theme.of(context).textTheme.labelMedium),
             const SizedBox(height: 6),
             tagsAsync.when(
@@ -787,6 +813,7 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
               error: (_, _) => const Text('Failed to load tags.'),
             ),
             const SizedBox(height: 16),
+            ],
             foldersAsync.when(
               data: (tree) => PickerField<String?>(
                 key: const ValueKey('form_folder'),
@@ -794,7 +821,9 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
                 value: _folderId,
                 options: folderPickOptions(tree),
                 onChanged: (v) => setState(() => _folderId = v),
-                onCreate: () => showCreateFolderDialog(context, ref),
+                onCreate: ref.watch(canMaintainProvider)
+                    ? () => showCreateFolderDialog(context, ref)
+                    : null,
                 createTooltip: 'Create a new folder',
               ),
               loading: () => const LinearProgressIndicator(),
@@ -808,7 +837,9 @@ class _CredentialFormScreenState extends ConsumerState<CredentialFormScreen> {
                 value: _credentialGroupId,
                 options: groupPickOptions(groups),
                 onChanged: (v) => setState(() => _credentialGroupId = v),
-                onCreate: () => showCreateGroupDialog(context, ref),
+                onCreate: ref.watch(canMaintainProvider)
+                    ? () => showCreateGroupDialog(context, ref)
+                    : null,
                 createTooltip: 'Create a new credential group',
               ),
               loading: () => const LinearProgressIndicator(),

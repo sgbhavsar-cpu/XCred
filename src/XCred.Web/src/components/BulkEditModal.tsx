@@ -3,6 +3,7 @@ import { X, Plus, Minus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Select from '@/components/Select';
 import { QuickCreateFolderModal, QuickCreateGroupModal } from '@/components/QuickCreateModals';
+import { useAuthStore } from '@/store/authStore';
 import { hasAnyChange } from '@/lib/bulk';
 import type { BulkEditChanges, CustomFieldOp, CustomFieldType, ExpiryChange, NotesMode } from '@/lib/bulk';
 
@@ -31,6 +32,7 @@ export default function BulkEditModal({ count, folders: initialFolders, groups: 
   onClose: () => void;
 }) {
   // Local copies so folders/groups made via the "+" buttons show up (and get selected) immediately.
+  const canCreate = useAuthStore(s => s.canMaintain());
   const [folders, setFolders] = useState(initialFolders);
   const [groups, setGroups] = useState(initialGroups);
   const [creating, setCreating] = useState<null | 'folder' | 'group'>(null);
@@ -117,7 +119,7 @@ export default function BulkEditModal({ count, folders: initialFolders, groups: 
           <Select value={folderChoice} onChange={setFolderChoice} ariaLabel="Folder"
             options={[{ value: NO_CHANGE, label: "Don't change" }, { value: UNASSIGN, label: 'No folder (remove)' },
               ...folders.map(f => ({ value: f.id, label: f.name }))]}
-            onCreate={() => setCreating('folder')} createTitle="Create a new folder" />
+            onCreate={canCreate ? () => setCreating('folder') : undefined} createTitle="Create a new folder" />
         </div>
 
         <div>
@@ -125,7 +127,7 @@ export default function BulkEditModal({ count, folders: initialFolders, groups: 
           <Select value={groupChoice} onChange={setGroupChoice} ariaLabel="Credential Group"
             options={[{ value: NO_CHANGE, label: "Don't change" }, { value: UNASSIGN, label: 'No group (remove)' },
               ...groups.map(g => ({ value: g.id, label: g.name }))]}
-            onCreate={() => setCreating('group')} createTitle="Create a new credential group" />
+            onCreate={canCreate ? () => setCreating('group') : undefined} createTitle="Create a new credential group" />
         </div>
 
         <div className={section} data-testid="bulk-tag-edit-modal">

@@ -16,7 +16,9 @@ public class CredentialConfiguration : IEntityTypeConfiguration<Credential>
 
         builder.Property(c => c.Type).HasMaxLength(50).IsRequired();
         builder.Property(c => c.EncryptedData).IsRequired();
-        builder.Property(c => c.DataIv).HasMaxLength(100).IsRequired();
+        // Several people can now edit one credential. Every payload write uses a fresh IV, so this
+        // makes a concurrent write fail (409) rather than pair one version's data with another's key.
+        builder.Property(c => c.DataIv).HasMaxLength(100).IsRequired().IsConcurrencyToken();
         builder.Property(c => c.EncryptedCredentialKey).IsRequired();
 
         builder.HasMany(c => c.Attachments).WithOne(a => a.Credential)

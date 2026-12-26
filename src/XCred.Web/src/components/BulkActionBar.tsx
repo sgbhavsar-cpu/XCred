@@ -61,10 +61,11 @@ export default function BulkActionBar({ selectedIds, credentials, decrypted, bul
       const groupName = changes.group ? (changes.group.id ? options?.groups.find(g => g.id === changes.group!.id)?.name : 'no group') : null;
       const where = [folderName && `folder: ${folderName}`, groupName && `group: ${groupName}`].filter(Boolean).join(', ');
       toast.success(`Updated ${plural(r.updated)}${where ? ` (${where})` : ''}.`);
+      if (r.skipped > 0) toast.error(`${plural(r.skipped)} skipped: view-only, kept in a private folder or group, or changed by someone else.`);
       onClear();
       setEditing(false);
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Bulk edit failed.'));
+      toast.error(apiErrorMessage(err, err instanceof Error ? err.message : 'Bulk edit failed.'));
     }
   };
 
@@ -78,7 +79,8 @@ export default function BulkActionBar({ selectedIds, credentials, decrypted, bul
     if (!confirm(`Delete ${plural(count)}? This cannot be undone.`)) return;
     try {
       const r = await bulk.bulkDelete(ids);
-      toast.success(`Deleted ${plural(r.updated)}.`);
+      if (r.updated > 0) toast.success(`Deleted ${plural(r.updated)}.`);
+      if (r.skipped > 0) toast.error(`${plural(r.skipped)} not deleted: only the owner or an admin can.`);
       onClear();
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Bulk delete failed.'));

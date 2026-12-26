@@ -91,7 +91,9 @@ class _BulkEditSheetState extends ConsumerState<_BulkEditSheet> {
     final (picked, id) = await showFolderPickerSheet(context,
         tree: tree,
         currentFolderId: _folderId,
-        onCreate: () => showCreateFolderDialog(context, ref));
+        onCreate: ref.read(canMaintainProvider)
+            ? () => showCreateFolderDialog(context, ref)
+            : null);
     if (!picked) return;
     var label = 'No Folder';
     if (id != null) {
@@ -107,7 +109,8 @@ class _BulkEditSheetState extends ConsumerState<_BulkEditSheet> {
     final (picked, id) = await showGroupPickerSheet(context,
         groups: groups,
         currentGroupId: _groupId,
-        onCreate: () => showCreateGroupDialog(context, ref));
+        onCreate:
+            ref.read(canMaintainProvider) ? () => showCreateGroupDialog(context, ref) : null);
     if (!picked) return;
     var label = 'No Credential Group';
     if (id != null) {
@@ -184,13 +187,17 @@ class _BulkEditSheetState extends ConsumerState<_BulkEditSheet> {
   Future<void> _apply(List<TagSummary> tags) async {
     setState(() => _applying = true);
     try {
-      final updated = await ref
+      final result = await ref
           .read(vaultProvider.notifier)
           .bulkEdit(credentialIds: widget.credentialIds, changes: _build(tags));
       if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Updated $updated credential${updated == 1 ? '' : 's'}.'),
+        content: Text(result.updated == 0
+            ? 'Nothing changed: you can only view the selected credentials, or they were '
+                'edited meanwhile.'
+            : 'Updated ${result.updated} credential${result.updated == 1 ? '' : 's'}.'
+                '${result.skipped > 0 ? ' Skipped ${result.skipped}.' : ''}'),
       ));
       widget.onApplied();
     } catch (_) {

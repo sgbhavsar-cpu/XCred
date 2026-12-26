@@ -1,6 +1,8 @@
 // Mirrors XCred.Core.DTOs.Sharing.SharedCredentialDto / UsersController's
 // UserSummaryDto — see SharesController.cs / UsersController.cs for the server shape.
 
+import '../auth/roles.dart';
+
 /// The recipient picker's entry — `publicKey` is the SPKI-encoded RSA public key used
 /// to re-wrap a credential's AES key for sharing (CryptoService.encryptKeyWithPublicKey).
 class UserSummary {
@@ -8,18 +10,26 @@ class UserSummary {
   final String username;
   final String email;
   final String publicKey;
+  final String? role;
   const UserSummary({
     required this.id,
     required this.username,
     required this.email,
     required this.publicKey,
+    this.role,
   });
+
+  /// Email plus what a share would let this person do, for the recipient pickers.
+  String get pickerHint => role == null
+      ? email
+      : '$email · ${roleInfo(role).label}, ${roleInfo(role).onShared}';
 
   factory UserSummary.fromJson(Map<String, dynamic> json) => UserSummary(
         id: json['id'] as String,
         username: json['username'] as String,
         email: json['email'] as String,
         publicKey: json['publicKey'] as String,
+        role: json['role'] as String?,
       );
 }
 

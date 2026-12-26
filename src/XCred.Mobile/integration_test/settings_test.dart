@@ -138,7 +138,7 @@ void main() {
         await adminDio.get('/api/admin/users', queryParameters: {'pendingOnly': true});
     final pendingUsers = ((pendingResp.data as Map)['data'] as List).cast<Map<String, dynamic>>();
     final userId = pendingUsers.firstWhere((u) => u['username'] == username)['id'];
-    await adminDio.post('/api/admin/users/$userId/approve');
+    await adminDio.post('/api/admin/users/$userId/approve', data: {'role': 'Maintainer'});
 
     // ============================================================
     // Log in, check the Profile section

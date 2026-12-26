@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Share2, ShieldOff, Clock, User, Users, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
@@ -138,7 +139,9 @@ function SharedWithMe({ shares }: { shares: DecryptedShare[] }) {
             <div className="flex items-center gap-3 min-w-0">
               <span className="text-2xl">{credentialTypeIcon(s.credentialType)}</span>
               <div>
-                <p className="font-semibold text-slate-900">{s.name}</p>
+                {s.sharedWithUserId
+                  ? <Link to={`/credentials/${s.credentialId}`} className="font-semibold text-indigo-700 hover:underline">{s.name}</Link>
+                  : <p className="font-semibold text-slate-900">{s.name}</p>}
                 <p className="text-sm text-slate-500">{credentialTypeLabel(s.credentialType)}</p>
               </div>
             </div>

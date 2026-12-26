@@ -24,6 +24,8 @@ import ScopeShareModal from '@/components/ScopeShareModal';
 import { useCredentialShares } from '@/hooks/useCredentialShares';
 import Select from '@/components/Select';
 import { apiErrorMessage } from '@/lib/apiError';
+import { useAuthStore } from '@/store/authStore';
+import { PrivacyButton, PrivateBadge, PrivateCheckbox, confirmPrivacyChange } from '@/components/Privacy';
 
 interface FolderItem {
   id: string;
@@ -31,11 +33,17 @@ interface FolderItem {
   parentFolderId: string | null;
   sortOrder: number;
   credentialCount: number;
+  /** This user may rename, move and delete the folder. */
+  canManage: boolean;
+  isPrivate: boolean;
+  /** This user created the folder. */
+  isOwner: boolean;
   children: FolderItem[];
 }
 
 export default function FoldersPage() {
   const navigate = useNavigate();
+  const canCreate = useAuthStore(s => s.canMaintain());
   const { credentials, decrypted, loading: credsLoading, refetch: refetchCredentials, deleteCredential, bulkAssign, bulkEdit, bulkDelete, bulkShare, copyPassword, duplicateCredential } = useDecryptedCredentials();
   const { viewMode, setViewMode } = useViewMode();
   const shares = useCredentialShares(decrypted);
@@ -49,6 +57,7 @@ export default function FoldersPage() {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newParentId, setNewParentId] = useState('');
+  const [newPrivate, setNewPrivate] = useState(false);
   const [quickParent, setQuickParent] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -70,9 +79,9 @@ export default function FoldersPage() {
   const createFolder = async () => {
     if (!newName.trim()) return;
     try {
-      await api.post('/folders', { name: newName.trim(), parentFolderId: newParentId || null });
+      await api.post('/folders', { name: newName.trim(), parentFolderId: newParentId || null, isPrivate: newPrivate });
       await loadFolders();
-      setNewName(''); setNewParentId(''); setCreating(false);
+      setNewName(''); setNewParentId(''); setNewPrivate(false); setCreating(false);
       toast.success('Folder created.');
     } catch (err) { toast.error(apiErrorMessage(err, 'Failed to create.')); }
   };
@@ -92,7 +101,7 @@ export default function FoldersPage() {
       await loadFolders();
       setEditingId(null);
       toast.success('Folder renamed.');
-    } catch { toast.error('Failed to rename.'); }
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to rename.')); }
   };
 
   const moveFolder = async (id: string, newParentId: string | null) => {
@@ -104,6 +113,8 @@ export default function FoldersPage() {
       toast.error('Cannot move a folder into its own subtree.');
       return;
     }
+    if (newParentId && byId.get(newParentId)?.isPrivate && !current.isPrivate
+      && !confirm(`Move "${current.name}" into a private folder? It will become private too, so only you will see it.`)) return;
     try {
       await api.put(`/folders/${id}`, { name: current.name, parentFolderId: newParentId, sortOrder: current.sortOrder });
       await loadFolders();
@@ -113,20 +124,32 @@ export default function FoldersPage() {
     }
   };
 
+  const togglePrivacy = async (folder: FolderItem) => {
+    if (!confirmPrivacyChange('folder', folder.name, !folder.isPrivate)) return;
+    try {
+      await api.put(`/folders/${folder.id}`, {
+        name: folder.name, parentFolderId: folder.parentFolderId, sortOrder: folder.sortOrder, isPrivate: !folder.isPrivate,
+      });
+      await loadFolders();
+      toast.success(folder.isPrivate ? 'Folder is now public.' : 'Folder is now private.');
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to update the folder.')); }
+  };
+
   const deleteFolder = async (id: string) => {
-    if (!confirm('Delete this folder? Credentials inside will be moved to "No Folder".')) return;
+    const scope = folderById(folders).get(id)?.isPrivate ? '' : ' for everyone';
+    if (!confirm(`Delete this folder${scope}? Credentials inside will be moved to "No Folder" and its subfolders move up one level.`)) return;
     try {
       await api.delete(`/folders/${id}`);
       await Promise.all([loadFolders(), refetchCredentials()]);
       toast.success('Folder deleted.');
-    } catch { toast.error('Failed to delete.'); }
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to delete.')); }
   };
 
   const shareFolder = (folder: FolderItem) => {
     const inTree = new Set<string>();
     (function collect(f: FolderItem) { inTree.add(f.id); f.children.forEach(collect); })(folder);
-    const ids = credentials.filter(c => c.folderId && inTree.has(c.folderId)).map(c => c.id);
-    if (ids.length === 0) { toast.error('This folder (and its subfolders) has no credentials to share yet.'); return; }
+    const ids = credentials.filter(c => c.canManage && c.folderId && inTree.has(c.folderId)).map(c => c.id);
+    if (ids.length === 0) { toast.error('This folder (and its subfolders) has no credentials you can share.'); return; }
     setShareScope({ title: folder.name, ids });
   };
 
@@ -178,7 +201,7 @@ export default function FoldersPage() {
     try {
       await bulkAssign([dragId], { updateFolder: true, folderId: targetId });
       toast.success(targetId ? 'Moved to folder.' : 'Removed from folder.');
-    } catch { toast.error('Failed to move credential.'); }
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to move credential.')); }
   });
 
   // Search: credential fields always; in the tree view a matching folder name also pulls in every
@@ -236,12 +259,14 @@ export default function FoldersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Folders</h1>
-          <p className="text-slate-500 text-sm">Organise credentials into nested folders</p>
+          <p className="text-slate-500 text-sm">Common to everyone unless marked private. You see the credentials you own or that are shared with you.</p>
         </div>
-        <button onClick={() => setCreating(true)}
-          className="flex items-center gap-2 shrink-0 whitespace-nowrap bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors">
-          <Plus className="w-4 h-4" /> New Folder
-        </button>
+        {canCreate && (
+          <button onClick={() => setCreating(true)}
+            className="flex items-center gap-2 shrink-0 whitespace-nowrap bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors">
+            <Plus className="w-4 h-4" /> New Folder
+          </button>
+        )}
       </div>
 
       {/* Search + type filter */}
@@ -268,8 +293,10 @@ export default function FoldersPage() {
               options={[{ value: '', label: 'None (top-level)' }, ...flatFolders.map(f => ({ value: f.id, label: f.name }))]}
               onCreate={() => setQuickParent(true)} createTitle="Create a new folder" />
           </div>
+          <PrivateCheckbox checked={newPrivate} onChange={setNewPrivate}
+            forced={!!newParentId && !!folderById(folders).get(newParentId)?.isPrivate} />
           <div className="flex gap-2">
-            <button onClick={() => { setCreating(false); setNewName(''); setNewParentId(''); }}
+            <button onClick={() => { setCreating(false); setNewName(''); setNewParentId(''); setNewPrivate(false); }}
               className="flex-1 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50">Cancel</button>
             <button onClick={createFolder}
               className="flex-1 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Create</button>
@@ -317,7 +344,7 @@ export default function FoldersPage() {
         <div className="text-center py-16 text-slate-400">
           <FolderOpen className="w-10 h-10 mx-auto mb-3 opacity-30" />
           <p className="font-medium">No folders yet.</p>
-          <button onClick={() => setCreating(true)} className="mt-3 text-indigo-600 text-sm hover:underline">Create your first folder →</button>
+          {canCreate && <button onClick={() => setCreating(true)} className="mt-3 text-indigo-600 text-sm hover:underline">Create the first folder →</button>}
         </div>
       ) : nothingVisible ? (
         <div className="text-center py-16 text-slate-400">
@@ -366,6 +393,7 @@ export default function FoldersPage() {
                   onTagClick={tagId => navigate(`/credentials?tag=${tagId}`)}
                   selectedIds={selectedIds} onToggleSelect={toggleSelect}
                   sharedNames={sharedNames} onShowShares={shares.open} onShareFolder={shareFolder}
+                  onTogglePrivacy={togglePrivacy}
                 />
               )}
 
@@ -449,7 +477,7 @@ function FolderTree({
   folders, depth, byFolder, decrypted, expanded, toggleExpand, activeFilter,
   editingId, editName, setEditingId, setEditName, onUpdate, onDelete,
   onAddCredential, onOpenCredential, onEditCredential, onDuplicateCredential, onCopyPassword, onDeleteCredential, onTagClick,
-  selectedIds, onToggleSelect, sharedNames, onShowShares, onShareFolder,
+  selectedIds, onToggleSelect, sharedNames, onShowShares, onShareFolder, onTogglePrivacy, parentPrivate = false,
 }: {
   folders: FolderItem[]; depth: number;
   byFolder: Map<string, CredentialListItem[]>; decrypted: Map<string, DecryptedCredentialMeta>;
@@ -462,6 +490,7 @@ function FolderTree({
   onDeleteCredential: (id: string, e: React.MouseEvent) => void; onTagClick: (tagId: string) => void;
   selectedIds: Set<string>; onToggleSelect: (id: string) => void;
   sharedNames: (id: string) => string[]; onShowShares: (id: string) => void; onShareFolder: (folder: FolderItem) => void;
+  onTogglePrivacy: (folder: FolderItem) => void; parentPrivate?: boolean;
 }) {
   return (
     <>
@@ -474,7 +503,7 @@ function FolderTree({
         const isEditing = editingId === folder.id;
         return (
           <div key={folder.id}>
-            <DroppableRow id={folder.id} dragId={isEditing ? undefined : `folder:${folder.id}`}
+            <DroppableRow id={folder.id} dragId={isEditing || !folder.canManage ? undefined : `folder:${folder.id}`}
               onClick={() => !isEditing && toggleExpand(folder.id)}
               className={cn('flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-3 sm:px-5 py-3.5', depth > 0 && 'bg-slate-50/60', !isEditing && 'cursor-pointer hover:bg-slate-50 transition-colors')}>
               {depth > 0 && <div style={{ width: Math.min(depth, 4) * 20 }} className="shrink-0" />}
@@ -496,7 +525,7 @@ function FolderTree({
               ) : (
                 <>
                   <div className="flex-1 min-w-[7rem]">
-                    <p className="text-sm font-semibold text-slate-800 break-words sm:truncate">{folder.name}</p>
+                    <p className="text-sm font-semibold text-slate-800 break-words sm:truncate">{folder.name}{folder.isPrivate && <> <PrivateBadge /></>}</p>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {members.length === 0 ? 'Empty' : `${members.length} credential${members.length !== 1 ? 's' : ''}`}
                     </p>
@@ -511,14 +540,20 @@ function FolderTree({
                       className="p-1.5 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors" title="Share every credential in this folder and its subfolders">
                       <Share2 className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={e => { e.stopPropagation(); setEditingId(folder.id); setEditName(folder.name); }}
-                      className="p-1.5 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors" title="Rename">
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button onClick={e => { e.stopPropagation(); onDelete(folder.id); }}
-                      className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Delete">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {/* Inside a private folder everything is private, so there is nothing to switch. */}
+                    {!parentPrivate && <PrivacyButton item={folder} onToggle={() => onTogglePrivacy(folder)} />}
+                    {folder.canManage && (
+                      <>
+                        <button onClick={e => { e.stopPropagation(); setEditingId(folder.id); setEditName(folder.name); }}
+                          className="p-1.5 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors" title="Rename">
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={e => { e.stopPropagation(); onDelete(folder.id); }}
+                          className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Delete">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </>
               )}
@@ -563,6 +598,7 @@ function FolderTree({
                   onDeleteCredential={onDeleteCredential} onTagClick={onTagClick}
                   selectedIds={selectedIds} onToggleSelect={onToggleSelect}
                   sharedNames={sharedNames} onShowShares={onShowShares} onShareFolder={onShareFolder}
+                  onTogglePrivacy={onTogglePrivacy} parentPrivate={folder.isPrivate}
                 />
               </div>
             )}

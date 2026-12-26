@@ -15,6 +15,10 @@ public class CredentialDto
     public Guid OwnerId { get; set; }
     public string OwnerUsername { get; set; } = string.Empty;
     public bool IsShared { get; set; }
+    /// <summary>The caller may change this credential (owner, or shared with a Maintainer/Admin).</summary>
+    public bool CanEdit { get; set; }
+    /// <summary>The caller may delete or share this credential (owner, or shared with an Admin).</summary>
+    public bool CanManage { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public List<TagDto> Tags { get; set; } = [];

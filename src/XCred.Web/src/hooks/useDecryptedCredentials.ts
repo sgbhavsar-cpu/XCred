@@ -20,6 +20,12 @@ export interface CredentialListItem {
   credentialGroupId: string | null;
   expiryDate: string | null;
   updatedAt: string;
+  ownerId: string;
+  ownerUsername: string;
+  /** Own credential, or shared with us and our role is Maintainer/Admin. */
+  canEdit: boolean;
+  /** Own credential, or shared with us and our role is Admin: may delete and share it. */
+  canManage: boolean;
   tags: Array<{ id: string; name: string; color: string }>;
 }
 
@@ -35,9 +41,10 @@ export interface DecryptedCredentialMeta {
   fields?: Record<string, string>;
 }
 
-/** Shared by Credentials/Folders/Tags pages: fetches every credential the user can see and
- *  decrypts its display name/username once, so each page just needs to group/filter the result. */
-export function useDecryptedCredentials() {
+/** Shared by Credentials/Folders/Tags pages: fetches every credential the user can see (their own
+ *  plus, unless `includeShared` is false, those shared with them) and decrypts its display
+ *  name/username once, so each page just needs to group/filter the result. */
+export function useDecryptedCredentials({ includeShared = true }: { includeShared?: boolean } = {}) {
   const { privateKey, publicKey } = useAuthStore();
   const [credentials, setCredentials] = useState<CredentialListItem[]>([]);
   const [decrypted, setDecrypted] = useState<Map<string, DecryptedCredentialMeta>>(new Map());
@@ -46,7 +53,7 @@ export function useDecryptedCredentials() {
   const refetch = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/credentials');
+      const res = await api.get('/credentials', { params: { includeShared } });
       const items: CredentialListItem[] = res.data.data;
       setCredentials(items);
 
@@ -87,7 +94,7 @@ export function useDecryptedCredentials() {
     } finally {
       setLoading(false);
     }
-  }, [privateKey]);
+  }, [privateKey, includeShared]);
 
   useEffect(() => { refetch(); }, [refetch]);
 
@@ -167,25 +174,28 @@ export function useDecryptedCredentials() {
    *  Notes/custom fields live inside the encrypted blob, so each selected credential is decrypted,
    *  edited and re-encrypted here in the browser (with its own existing key — sharing/wrapping is
    *  untouched) and then written back in one request. Metadata (folder/group/expiry/tags) goes
-   *  through the cheap server-side bulk endpoints. Returns how many credentials were processed. */
-  const bulkEdit = async (ids: string[], changes: BulkEditChanges) => {
-    const selected = credentials.filter(c => ids.includes(c.id));
-    let dataUpdated = 0;
+   *  through the cheap server-side bulk endpoints. View-only credentials are left out and counted
+   *  as skipped, as is anything somebody else edited since this list was loaded. */
+  const bulkEdit = async (allIds: string[], changes: BulkEditChanges) => {
+    const selected = credentials.filter(c => allIds.includes(c.id) && c.canEdit);
+    const ids = selected.map(c => c.id);
+    if (ids.length === 0) throw new Error('You can only view the selected credentials.');
+    let stale = 0;
 
     if (hasDataChange(changes)) {
       if (!privateKey) throw new Error('Vault is locked.');
-      const items: Array<{ id: string; encryptedData: string; dataIv: string }> = [];
+      const items: Array<{ id: string; encryptedData: string; dataIv: string; expectedDataIv: string }> = [];
       for (const c of selected) {
         const credentialKey = await decryptKeyWithPrivateKey(privateKey, c.encryptedCredentialKey);
         const payload = JSON.parse(await decrypt(credentialKey, c.encryptedData, c.dataIv)) as Record<string, unknown>;
         const edited = applyDataChanges(payload, changes);
         const { ciphertext, iv } = await encrypt(credentialKey, JSON.stringify(edited));
-        items.push({ id: c.id, encryptedData: ciphertext, dataIv: iv });
+        items.push({ id: c.id, encryptedData: ciphertext, dataIv: iv, expectedDataIv: c.dataIv });
       }
       // Chunked so a large selection never exceeds the request-size limit.
       for (let i = 0; i < items.length; i += 50) {
         const res = await api.patch('/credentials/bulk-update-data', { items: items.slice(i, i + 50) });
-        dataUpdated += (res.data.data as { updated: number }).updated;
+        stale += (res.data.data as { skipped: number }).skipped;
       }
     }
 
@@ -218,7 +228,7 @@ export function useDecryptedCredentials() {
     }
 
     await refetch();
-    return { updated: selected.length, dataUpdated };
+    return { updated: selected.length - stale, skipped: allIds.length - selected.length + stale };
   };
 
   /** Soft-deletes many credentials in one request. */
@@ -242,6 +252,7 @@ export function useDecryptedCredentials() {
     const failed: string[] = [];
     for (const c of credentials.filter(x => ids.includes(x.id))) {
       try {
+        if (!c.canManage) throw new Error('Only the owner or an admin can share this.');
         const credentialKey = await decryptKeyWithPrivateKey(privateKey, c.encryptedCredentialKey);
         const encryptedCredentialKey = await encryptKeyWithPublicKey(recipient.publicKey, credentialKey);
         await api.post(`/shares/credential/${c.id}`, {

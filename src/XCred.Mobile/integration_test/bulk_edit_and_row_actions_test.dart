@@ -54,6 +54,7 @@ Future<void> _approveViaAdmin(String username) async {
   final user = list.firstWhere((u) => (u as Map<String, dynamic>)['username'] == username)
       as Map<String, dynamic>;
   await dio.post<void>('/api/admin/users/${user['id']}/approve',
+      data: {'role': 'Maintainer'},
       options: Options(headers: {'Authorization': 'Bearer $token'}));
 }
 

@@ -59,6 +59,7 @@ public static class ServiceExtensions
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
         services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<VaultAccessService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IAppSettingService, AppSettingService>();
         services.AddScoped<IEmailService, EmailService>();

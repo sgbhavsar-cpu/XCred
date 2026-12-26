@@ -9,6 +9,7 @@ public static class AuditActions
     public const string Registered = "Registered";
     public const string AccountApproved = "AccountApproved";
     public const string AccountDeactivated = "AccountDeactivated";
+    public const string RoleChanged = "RoleChanged";
     public const string PasswordChanged = "PasswordChanged";
     public const string MasterPasswordChanged = "MasterPasswordChanged";
 

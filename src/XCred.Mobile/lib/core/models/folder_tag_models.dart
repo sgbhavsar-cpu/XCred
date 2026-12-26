@@ -4,6 +4,16 @@ class FolderNode {
   final String name;
   final String? parentFolderId;
   final int credentialCount;
+
+  /// Whether we may rename/delete this common folder: we created it, or we're an admin.
+  final bool canManage;
+  final int sortOrder;
+
+  /// Only its creator can see it.
+  final bool isPrivate;
+
+  /// We created it, so we may switch it between public and private.
+  final bool isOwner;
   final List<FolderNode> children;
 
   const FolderNode({
@@ -11,6 +21,10 @@ class FolderNode {
     required this.name,
     this.parentFolderId,
     required this.credentialCount,
+    this.canManage = true,
+    this.sortOrder = 0,
+    this.isPrivate = false,
+    this.isOwner = false,
     required this.children,
   });
 
@@ -19,6 +33,10 @@ class FolderNode {
         name: json['name'] as String,
         parentFolderId: json['parentFolderId'] as String?,
         credentialCount: json['credentialCount'] as int? ?? 0,
+        canManage: json['canManage'] as bool? ?? true,
+        sortOrder: json['sortOrder'] as int? ?? 0,
+        isPrivate: json['isPrivate'] as bool? ?? false,
+        isOwner: json['isOwner'] as bool? ?? false,
         children: ((json['children'] as List<dynamic>?) ?? [])
             .map((c) => FolderNode.fromJson(c as Map<String, dynamic>))
             .toList(),

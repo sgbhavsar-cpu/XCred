@@ -8,13 +8,14 @@ using XCred.Core.DTOs.Common;
 using XCred.Core.Entities;
 using XCred.Core.Interfaces;
 using XCred.Infrastructure.Data;
+using XCred.Infrastructure.Services;
 
 namespace XCred.Api.Controllers;
 
 [Authorize]
 [ApiController]
 [Route("api/backup")]
-public class BackupController(AppDbContext db, IAuditService audit) : ControllerBase
+public class BackupController(AppDbContext db, IAuditService audit, VaultAccessService access) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult> Export()
@@ -33,9 +34,19 @@ public class BackupController(AppDbContext db, IAuditService audit) : Controller
             .Include(c => c.Attachments)
             .ToListAsync();
 
-        var folders = await db.Folders.AsNoTracking()
-            .Where(f => f.OwnerId == userId)
-            .ToListAsync();
+        // Folders are common, so back up the ones this vault uses (with their parents), whoever
+        // created them, plus any this user created — not everyone else's empty folders,
+        // and never someone else's private one.
+        var foldersById = await access.VisibleFolders(userId).AsNoTracking().ToDictionaryAsync(f => f.Id);
+        var neededFolderIds = new HashSet<Guid>();
+        foreach (var start in credentials.Where(c => c.FolderId.HasValue).Select(c => c.FolderId!.Value)
+                     .Concat(foldersById.Values.Where(f => f.OwnerId == userId).Select(f => f.Id)))
+        {
+            Guid? cursor = start;
+            while (cursor.HasValue && foldersById.TryGetValue(cursor.Value, out var f) && neededFolderIds.Add(f.Id))
+                cursor = f.ParentFolderId;
+        }
+        var folders = neededFolderIds.Select(id => foldersById[id]).ToList();
 
         var tags = await db.Tags.AsNoTracking()
             .Where(t => t.OwnerId == userId)
@@ -87,7 +98,8 @@ public class BackupController(AppDbContext db, IAuditService audit) : Controller
                 Id = f.Id,
                 Name = f.Name,
                 ParentFolderId = f.ParentFolderId,
-                SortOrder = f.SortOrder
+                SortOrder = f.SortOrder,
+                IsPrivate = f.IsPrivate
             }).ToList(),
             Tags = tags.Select(t => new BackupTag
             {
@@ -137,22 +149,41 @@ public class BackupController(AppDbContext db, IAuditService audit) : Controller
             tagIdMap[bt.Id] = tag.Id;
         }
 
-        // Restore folders (respect parent hierarchy with two passes)
+        // Restore folders, parents before children at any depth. Folders are common, so reuse one
+        // with the same name in the same place; only create what's missing, and only when this
+        // user's role allows creating folders (otherwise those credentials restore unfiled).
+        var canCreateFolders = Roles.CanMaintain(await access.GetRoleAsync(userId));
         var folderIdMap = new Dictionary<Guid, Guid>();
-        var rootFolders = backup.Folders.Where(f => f.ParentFolderId == null).ToList();
-        var childFolders = backup.Folders.Where(f => f.ParentFolderId != null).ToList();
-
-        foreach (var bf in rootFolders.Concat(childFolders))
+        var backupFolderIds = backup.Folders.Select(f => f.Id).ToHashSet();
+        var pendingFolders = backup.Folders.ToList();
+        while (pendingFolders.Count > 0)
         {
+            var bf = pendingFolders.FirstOrDefault(f => f.ParentFolderId == null
+                         || !backupFolderIds.Contains(f.ParentFolderId.Value)
+                         || folderIdMap.ContainsKey(f.ParentFolderId.Value));
+            if (bf == null) break; // only children of skipped folders (or a corrupt cycle) are left
+            pendingFolders.Remove(bf);
+
             Guid? mappedParentId = bf.ParentFolderId.HasValue && folderIdMap.TryGetValue(bf.ParentFolderId.Value, out var pid)
                 ? pid : null;
+
+            // A private backup folder must not merge into a public one of the same name, or its
+            // place in the tree would become visible to everyone (and the other way round).
+            var parentIsPrivate = mappedParentId.HasValue
+                && await db.Folders.AnyAsync(f => f.Id == mappedParentId && f.IsPrivate);
+            var isPrivate = bf.IsPrivate || parentIsPrivate;
+            var existing = await access.VisibleFolders(userId).FirstOrDefaultAsync(f =>
+                f.Name == bf.Name && f.ParentFolderId == mappedParentId && f.IsPrivate == isPrivate);
+            if (existing != null) { folderIdMap[bf.Id] = existing.Id; continue; }
+            if (!canCreateFolders) continue;
 
             var folder = new Folder
             {
                 OwnerId = userId,
                 Name = bf.Name,
                 ParentFolderId = mappedParentId,
-                SortOrder = bf.SortOrder
+                SortOrder = bf.SortOrder,
+                IsPrivate = isPrivate
             };
             db.Folders.Add(folder);
             await db.SaveChangesAsync();
@@ -280,6 +311,7 @@ public class BackupFolder
     public string Name { get; set; } = string.Empty;
     public Guid? ParentFolderId { get; set; }
     public int SortOrder { get; set; }
+    public bool IsPrivate { get; set; }
 }
 
 public class BackupTag

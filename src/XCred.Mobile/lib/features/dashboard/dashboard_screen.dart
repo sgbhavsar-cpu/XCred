@@ -139,12 +139,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'This is a Sprint 1.4+ placeholder — full Dashboard stats/activity '
-                      'and every other screen from docs/planning/high-level-design.md are '
-                      'later sprints.',
-                    ),
                   ],
                 ],
               ),

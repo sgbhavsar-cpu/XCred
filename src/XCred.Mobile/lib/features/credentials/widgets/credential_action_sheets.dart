@@ -12,10 +12,13 @@ enum CredentialRowAction { edit, duplicate, copyPassword, moveToFolder, moveToGr
 
 /// The "⋮" action sheet for a single credential row. [showCopyPassword] hides that entry
 /// entirely for credential types with no password-type field, same as the web row's
-/// conditional button.
+/// conditional button; [canEdit]/[canManage] hide what we may not do to a credential
+/// somebody shared with us.
 Future<CredentialRowAction?> showCredentialActionsSheet(
   BuildContext context, {
   required bool showCopyPassword,
+  bool canEdit = true,
+  bool canManage = true,
 }) {
   return showModalBottomSheet<CredentialRowAction>(
     context: context,
@@ -23,11 +26,12 @@ Future<CredentialRowAction?> showCredentialActionsSheet(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Edit'),
-            onTap: () => Navigator.of(context).pop(CredentialRowAction.edit),
-          ),
+          if (canEdit)
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Edit'),
+              onTap: () => Navigator.of(context).pop(CredentialRowAction.edit),
+            ),
           ListTile(
             leading: const Icon(Icons.copy_all_outlined),
             title: const Text('Duplicate'),
@@ -39,22 +43,26 @@ Future<CredentialRowAction?> showCredentialActionsSheet(
               title: const Text('Copy Password'),
               onTap: () => Navigator.of(context).pop(CredentialRowAction.copyPassword),
             ),
-          ListTile(
-            leading: const Icon(Icons.drive_file_move_outline),
-            title: const Text('Move to Folder…'),
-            onTap: () => Navigator.of(context).pop(CredentialRowAction.moveToFolder),
-          ),
-          ListTile(
-            leading: const Icon(Icons.workspaces_outline),
-            title: const Text('Move to Credential Group…'),
-            onTap: () => Navigator.of(context).pop(CredentialRowAction.moveToGroup),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-            title: Text('Delete', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            onTap: () => Navigator.of(context).pop(CredentialRowAction.delete),
-          ),
+          if (canEdit) ...[
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('Move to Folder…'),
+              onTap: () => Navigator.of(context).pop(CredentialRowAction.moveToFolder),
+            ),
+            ListTile(
+              leading: const Icon(Icons.workspaces_outline),
+              title: const Text('Move to Credential Group…'),
+              onTap: () => Navigator.of(context).pop(CredentialRowAction.moveToGroup),
+            ),
+          ],
+          if (canManage) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+              title: Text('Delete', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              onTap: () => Navigator.of(context).pop(CredentialRowAction.delete),
+            ),
+          ],
         ],
       ),
     ),

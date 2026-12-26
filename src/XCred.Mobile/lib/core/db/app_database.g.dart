@@ -408,6 +408,36 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _canEditMeta = const VerificationMeta(
+    'canEdit',
+  );
+  @override
+  late final GeneratedColumn<bool> canEdit = GeneratedColumn<bool>(
+    'can_edit',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("can_edit" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _canManageMeta = const VerificationMeta(
+    'canManage',
+  );
+  @override
+  late final GeneratedColumn<bool> canManage = GeneratedColumn<bool>(
+    'can_manage',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("can_manage" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -457,6 +487,8 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
     ownerId,
     ownerUsername,
     isShared,
+    canEdit,
+    canManage,
     createdAt,
     updatedAt,
     tagsJson,
@@ -577,6 +609,18 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
         isShared.isAcceptableOrUnknown(data['is_shared']!, _isSharedMeta),
       );
     }
+    if (data.containsKey('can_edit')) {
+      context.handle(
+        _canEditMeta,
+        canEdit.isAcceptableOrUnknown(data['can_edit']!, _canEditMeta),
+      );
+    }
+    if (data.containsKey('can_manage')) {
+      context.handle(
+        _canManageMeta,
+        canManage.isAcceptableOrUnknown(data['can_manage']!, _canManageMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -663,6 +707,14 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
         DriftSqlType.bool,
         data['${effectivePrefix}is_shared'],
       )!,
+      canEdit: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}can_edit'],
+      )!,
+      canManage: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}can_manage'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -699,6 +751,8 @@ class CachedCredentialsTableData extends DataClass
   final String ownerId;
   final String ownerUsername;
   final bool isShared;
+  final bool canEdit;
+  final bool canManage;
   final DateTime createdAt;
   final DateTime updatedAt;
   final String tagsJson;
@@ -716,6 +770,8 @@ class CachedCredentialsTableData extends DataClass
     required this.ownerId,
     required this.ownerUsername,
     required this.isShared,
+    required this.canEdit,
+    required this.canManage,
     required this.createdAt,
     required this.updatedAt,
     required this.tagsJson,
@@ -746,6 +802,8 @@ class CachedCredentialsTableData extends DataClass
     map['owner_id'] = Variable<String>(ownerId);
     map['owner_username'] = Variable<String>(ownerUsername);
     map['is_shared'] = Variable<bool>(isShared);
+    map['can_edit'] = Variable<bool>(canEdit);
+    map['can_manage'] = Variable<bool>(canManage);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['tags_json'] = Variable<String>(tagsJson);
@@ -777,6 +835,8 @@ class CachedCredentialsTableData extends DataClass
       ownerId: Value(ownerId),
       ownerUsername: Value(ownerUsername),
       isShared: Value(isShared),
+      canEdit: Value(canEdit),
+      canManage: Value(canManage),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       tagsJson: Value(tagsJson),
@@ -808,6 +868,8 @@ class CachedCredentialsTableData extends DataClass
       ownerId: serializer.fromJson<String>(json['ownerId']),
       ownerUsername: serializer.fromJson<String>(json['ownerUsername']),
       isShared: serializer.fromJson<bool>(json['isShared']),
+      canEdit: serializer.fromJson<bool>(json['canEdit']),
+      canManage: serializer.fromJson<bool>(json['canManage']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       tagsJson: serializer.fromJson<String>(json['tagsJson']),
@@ -832,6 +894,8 @@ class CachedCredentialsTableData extends DataClass
       'ownerId': serializer.toJson<String>(ownerId),
       'ownerUsername': serializer.toJson<String>(ownerUsername),
       'isShared': serializer.toJson<bool>(isShared),
+      'canEdit': serializer.toJson<bool>(canEdit),
+      'canManage': serializer.toJson<bool>(canManage),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'tagsJson': serializer.toJson<String>(tagsJson),
@@ -852,6 +916,8 @@ class CachedCredentialsTableData extends DataClass
     String? ownerId,
     String? ownerUsername,
     bool? isShared,
+    bool? canEdit,
+    bool? canManage,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? tagsJson,
@@ -874,6 +940,8 @@ class CachedCredentialsTableData extends DataClass
     ownerId: ownerId ?? this.ownerId,
     ownerUsername: ownerUsername ?? this.ownerUsername,
     isShared: isShared ?? this.isShared,
+    canEdit: canEdit ?? this.canEdit,
+    canManage: canManage ?? this.canManage,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     tagsJson: tagsJson ?? this.tagsJson,
@@ -909,6 +977,8 @@ class CachedCredentialsTableData extends DataClass
           ? data.ownerUsername.value
           : this.ownerUsername,
       isShared: data.isShared.present ? data.isShared.value : this.isShared,
+      canEdit: data.canEdit.present ? data.canEdit.value : this.canEdit,
+      canManage: data.canManage.present ? data.canManage.value : this.canManage,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       tagsJson: data.tagsJson.present ? data.tagsJson.value : this.tagsJson,
@@ -931,6 +1001,8 @@ class CachedCredentialsTableData extends DataClass
           ..write('ownerId: $ownerId, ')
           ..write('ownerUsername: $ownerUsername, ')
           ..write('isShared: $isShared, ')
+          ..write('canEdit: $canEdit, ')
+          ..write('canManage: $canManage, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('tagsJson: $tagsJson')
@@ -953,6 +1025,8 @@ class CachedCredentialsTableData extends DataClass
     ownerId,
     ownerUsername,
     isShared,
+    canEdit,
+    canManage,
     createdAt,
     updatedAt,
     tagsJson,
@@ -974,6 +1048,8 @@ class CachedCredentialsTableData extends DataClass
           other.ownerId == this.ownerId &&
           other.ownerUsername == this.ownerUsername &&
           other.isShared == this.isShared &&
+          other.canEdit == this.canEdit &&
+          other.canManage == this.canManage &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.tagsJson == this.tagsJson);
@@ -994,6 +1070,8 @@ class CachedCredentialsTableCompanion
   final Value<String> ownerId;
   final Value<String> ownerUsername;
   final Value<bool> isShared;
+  final Value<bool> canEdit;
+  final Value<bool> canManage;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<String> tagsJson;
@@ -1012,6 +1090,8 @@ class CachedCredentialsTableCompanion
     this.ownerId = const Value.absent(),
     this.ownerUsername = const Value.absent(),
     this.isShared = const Value.absent(),
+    this.canEdit = const Value.absent(),
+    this.canManage = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.tagsJson = const Value.absent(),
@@ -1031,6 +1111,8 @@ class CachedCredentialsTableCompanion
     required String ownerId,
     required String ownerUsername,
     this.isShared = const Value.absent(),
+    this.canEdit = const Value.absent(),
+    this.canManage = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.tagsJson = const Value.absent(),
@@ -1058,6 +1140,8 @@ class CachedCredentialsTableCompanion
     Expression<String>? ownerId,
     Expression<String>? ownerUsername,
     Expression<bool>? isShared,
+    Expression<bool>? canEdit,
+    Expression<bool>? canManage,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<String>? tagsJson,
@@ -1079,6 +1163,8 @@ class CachedCredentialsTableCompanion
       if (ownerId != null) 'owner_id': ownerId,
       if (ownerUsername != null) 'owner_username': ownerUsername,
       if (isShared != null) 'is_shared': isShared,
+      if (canEdit != null) 'can_edit': canEdit,
+      if (canManage != null) 'can_manage': canManage,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (tagsJson != null) 'tags_json': tagsJson,
@@ -1100,6 +1186,8 @@ class CachedCredentialsTableCompanion
     Value<String>? ownerId,
     Value<String>? ownerUsername,
     Value<bool>? isShared,
+    Value<bool>? canEdit,
+    Value<bool>? canManage,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<String>? tagsJson,
@@ -1120,6 +1208,8 @@ class CachedCredentialsTableCompanion
       ownerId: ownerId ?? this.ownerId,
       ownerUsername: ownerUsername ?? this.ownerUsername,
       isShared: isShared ?? this.isShared,
+      canEdit: canEdit ?? this.canEdit,
+      canManage: canManage ?? this.canManage,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       tagsJson: tagsJson ?? this.tagsJson,
@@ -1173,6 +1263,12 @@ class CachedCredentialsTableCompanion
     if (isShared.present) {
       map['is_shared'] = Variable<bool>(isShared.value);
     }
+    if (canEdit.present) {
+      map['can_edit'] = Variable<bool>(canEdit.value);
+    }
+    if (canManage.present) {
+      map['can_manage'] = Variable<bool>(canManage.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -1204,6 +1300,8 @@ class CachedCredentialsTableCompanion
           ..write('ownerId: $ownerId, ')
           ..write('ownerUsername: $ownerUsername, ')
           ..write('isShared: $isShared, ')
+          ..write('canEdit: $canEdit, ')
+          ..write('canManage: $canManage, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('tagsJson: $tagsJson, ')
@@ -1273,6 +1371,36 @@ class $CachedCredentialGroupsTableTable extends CachedCredentialGroupsTable
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _canManageMeta = const VerificationMeta(
+    'canManage',
+  );
+  @override
+  late final GeneratedColumn<bool> canManage = GeneratedColumn<bool>(
+    'can_manage',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("can_manage" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _isPrivateMeta = const VerificationMeta(
+    'isPrivate',
+  );
+  @override
+  late final GeneratedColumn<bool> isPrivate = GeneratedColumn<bool>(
+    'is_private',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_private" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1280,6 +1408,8 @@ class $CachedCredentialGroupsTableTable extends CachedCredentialGroupsTable
     icon,
     teamGroupId,
     credentialCount,
+    canManage,
+    isPrivate,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1332,6 +1462,18 @@ class $CachedCredentialGroupsTableTable extends CachedCredentialGroupsTable
         ),
       );
     }
+    if (data.containsKey('can_manage')) {
+      context.handle(
+        _canManageMeta,
+        canManage.isAcceptableOrUnknown(data['can_manage']!, _canManageMeta),
+      );
+    }
+    if (data.containsKey('is_private')) {
+      context.handle(
+        _isPrivateMeta,
+        isPrivate.isAcceptableOrUnknown(data['is_private']!, _isPrivateMeta),
+      );
+    }
     return context;
   }
 
@@ -1364,6 +1506,14 @@ class $CachedCredentialGroupsTableTable extends CachedCredentialGroupsTable
         DriftSqlType.int,
         data['${effectivePrefix}credential_count'],
       )!,
+      canManage: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}can_manage'],
+      )!,
+      isPrivate: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_private'],
+      )!,
     );
   }
 
@@ -1380,12 +1530,16 @@ class CachedCredentialGroupsTableData extends DataClass
   final String icon;
   final String? teamGroupId;
   final int credentialCount;
+  final bool canManage;
+  final bool isPrivate;
   const CachedCredentialGroupsTableData({
     required this.id,
     required this.name,
     required this.icon,
     this.teamGroupId,
     required this.credentialCount,
+    required this.canManage,
+    required this.isPrivate,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1397,6 +1551,8 @@ class CachedCredentialGroupsTableData extends DataClass
       map['team_group_id'] = Variable<String>(teamGroupId);
     }
     map['credential_count'] = Variable<int>(credentialCount);
+    map['can_manage'] = Variable<bool>(canManage);
+    map['is_private'] = Variable<bool>(isPrivate);
     return map;
   }
 
@@ -1409,6 +1565,8 @@ class CachedCredentialGroupsTableData extends DataClass
           ? const Value.absent()
           : Value(teamGroupId),
       credentialCount: Value(credentialCount),
+      canManage: Value(canManage),
+      isPrivate: Value(isPrivate),
     );
   }
 
@@ -1423,6 +1581,8 @@ class CachedCredentialGroupsTableData extends DataClass
       icon: serializer.fromJson<String>(json['icon']),
       teamGroupId: serializer.fromJson<String?>(json['teamGroupId']),
       credentialCount: serializer.fromJson<int>(json['credentialCount']),
+      canManage: serializer.fromJson<bool>(json['canManage']),
+      isPrivate: serializer.fromJson<bool>(json['isPrivate']),
     );
   }
   @override
@@ -1434,6 +1594,8 @@ class CachedCredentialGroupsTableData extends DataClass
       'icon': serializer.toJson<String>(icon),
       'teamGroupId': serializer.toJson<String?>(teamGroupId),
       'credentialCount': serializer.toJson<int>(credentialCount),
+      'canManage': serializer.toJson<bool>(canManage),
+      'isPrivate': serializer.toJson<bool>(isPrivate),
     };
   }
 
@@ -1443,12 +1605,16 @@ class CachedCredentialGroupsTableData extends DataClass
     String? icon,
     Value<String?> teamGroupId = const Value.absent(),
     int? credentialCount,
+    bool? canManage,
+    bool? isPrivate,
   }) => CachedCredentialGroupsTableData(
     id: id ?? this.id,
     name: name ?? this.name,
     icon: icon ?? this.icon,
     teamGroupId: teamGroupId.present ? teamGroupId.value : this.teamGroupId,
     credentialCount: credentialCount ?? this.credentialCount,
+    canManage: canManage ?? this.canManage,
+    isPrivate: isPrivate ?? this.isPrivate,
   );
   CachedCredentialGroupsTableData copyWithCompanion(
     CachedCredentialGroupsTableCompanion data,
@@ -1463,6 +1629,8 @@ class CachedCredentialGroupsTableData extends DataClass
       credentialCount: data.credentialCount.present
           ? data.credentialCount.value
           : this.credentialCount,
+      canManage: data.canManage.present ? data.canManage.value : this.canManage,
+      isPrivate: data.isPrivate.present ? data.isPrivate.value : this.isPrivate,
     );
   }
 
@@ -1473,13 +1641,23 @@ class CachedCredentialGroupsTableData extends DataClass
           ..write('name: $name, ')
           ..write('icon: $icon, ')
           ..write('teamGroupId: $teamGroupId, ')
-          ..write('credentialCount: $credentialCount')
+          ..write('credentialCount: $credentialCount, ')
+          ..write('canManage: $canManage, ')
+          ..write('isPrivate: $isPrivate')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, icon, teamGroupId, credentialCount);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    icon,
+    teamGroupId,
+    credentialCount,
+    canManage,
+    isPrivate,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1488,7 +1666,9 @@ class CachedCredentialGroupsTableData extends DataClass
           other.name == this.name &&
           other.icon == this.icon &&
           other.teamGroupId == this.teamGroupId &&
-          other.credentialCount == this.credentialCount);
+          other.credentialCount == this.credentialCount &&
+          other.canManage == this.canManage &&
+          other.isPrivate == this.isPrivate);
 }
 
 class CachedCredentialGroupsTableCompanion
@@ -1498,6 +1678,8 @@ class CachedCredentialGroupsTableCompanion
   final Value<String> icon;
   final Value<String?> teamGroupId;
   final Value<int> credentialCount;
+  final Value<bool> canManage;
+  final Value<bool> isPrivate;
   final Value<int> rowid;
   const CachedCredentialGroupsTableCompanion({
     this.id = const Value.absent(),
@@ -1505,6 +1687,8 @@ class CachedCredentialGroupsTableCompanion
     this.icon = const Value.absent(),
     this.teamGroupId = const Value.absent(),
     this.credentialCount = const Value.absent(),
+    this.canManage = const Value.absent(),
+    this.isPrivate = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CachedCredentialGroupsTableCompanion.insert({
@@ -1513,6 +1697,8 @@ class CachedCredentialGroupsTableCompanion
     required String icon,
     this.teamGroupId = const Value.absent(),
     this.credentialCount = const Value.absent(),
+    this.canManage = const Value.absent(),
+    this.isPrivate = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -1523,6 +1709,8 @@ class CachedCredentialGroupsTableCompanion
     Expression<String>? icon,
     Expression<String>? teamGroupId,
     Expression<int>? credentialCount,
+    Expression<bool>? canManage,
+    Expression<bool>? isPrivate,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1531,6 +1719,8 @@ class CachedCredentialGroupsTableCompanion
       if (icon != null) 'icon': icon,
       if (teamGroupId != null) 'team_group_id': teamGroupId,
       if (credentialCount != null) 'credential_count': credentialCount,
+      if (canManage != null) 'can_manage': canManage,
+      if (isPrivate != null) 'is_private': isPrivate,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1541,6 +1731,8 @@ class CachedCredentialGroupsTableCompanion
     Value<String>? icon,
     Value<String?>? teamGroupId,
     Value<int>? credentialCount,
+    Value<bool>? canManage,
+    Value<bool>? isPrivate,
     Value<int>? rowid,
   }) {
     return CachedCredentialGroupsTableCompanion(
@@ -1549,6 +1741,8 @@ class CachedCredentialGroupsTableCompanion
       icon: icon ?? this.icon,
       teamGroupId: teamGroupId ?? this.teamGroupId,
       credentialCount: credentialCount ?? this.credentialCount,
+      canManage: canManage ?? this.canManage,
+      isPrivate: isPrivate ?? this.isPrivate,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1571,6 +1765,12 @@ class CachedCredentialGroupsTableCompanion
     if (credentialCount.present) {
       map['credential_count'] = Variable<int>(credentialCount.value);
     }
+    if (canManage.present) {
+      map['can_manage'] = Variable<bool>(canManage.value);
+    }
+    if (isPrivate.present) {
+      map['is_private'] = Variable<bool>(isPrivate.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1585,6 +1785,8 @@ class CachedCredentialGroupsTableCompanion
           ..write('icon: $icon, ')
           ..write('teamGroupId: $teamGroupId, ')
           ..write('credentialCount: $credentialCount, ')
+          ..write('canManage: $canManage, ')
+          ..write('isPrivate: $isPrivate, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2268,6 +2470,8 @@ typedef $$CachedCredentialsTableTableCreateCompanionBuilder =
       required String ownerId,
       required String ownerUsername,
       Value<bool> isShared,
+      Value<bool> canEdit,
+      Value<bool> canManage,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<String> tagsJson,
@@ -2288,6 +2492,8 @@ typedef $$CachedCredentialsTableTableUpdateCompanionBuilder =
       Value<String> ownerId,
       Value<String> ownerUsername,
       Value<bool> isShared,
+      Value<bool> canEdit,
+      Value<bool> canManage,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<String> tagsJson,
@@ -2365,6 +2571,16 @@ class $$CachedCredentialsTableTableFilterComposer
 
   ColumnFilters<bool> get isShared => $composableBuilder(
     column: $table.isShared,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get canEdit => $composableBuilder(
+    column: $table.canEdit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get canManage => $composableBuilder(
+    column: $table.canManage,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2458,6 +2674,16 @@ class $$CachedCredentialsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get canEdit => $composableBuilder(
+    column: $table.canEdit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get canManage => $composableBuilder(
+    column: $table.canManage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -2536,6 +2762,12 @@ class $$CachedCredentialsTableTableAnnotationComposer
   GeneratedColumn<bool> get isShared =>
       $composableBuilder(column: $table.isShared, builder: (column) => column);
 
+  GeneratedColumn<bool> get canEdit =>
+      $composableBuilder(column: $table.canEdit, builder: (column) => column);
+
+  GeneratedColumn<bool> get canManage =>
+      $composableBuilder(column: $table.canManage, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -2605,6 +2837,8 @@ class $$CachedCredentialsTableTableTableManager
                 Value<String> ownerId = const Value.absent(),
                 Value<String> ownerUsername = const Value.absent(),
                 Value<bool> isShared = const Value.absent(),
+                Value<bool> canEdit = const Value.absent(),
+                Value<bool> canManage = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<String> tagsJson = const Value.absent(),
@@ -2623,6 +2857,8 @@ class $$CachedCredentialsTableTableTableManager
                 ownerId: ownerId,
                 ownerUsername: ownerUsername,
                 isShared: isShared,
+                canEdit: canEdit,
+                canManage: canManage,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 tagsJson: tagsJson,
@@ -2643,6 +2879,8 @@ class $$CachedCredentialsTableTableTableManager
                 required String ownerId,
                 required String ownerUsername,
                 Value<bool> isShared = const Value.absent(),
+                Value<bool> canEdit = const Value.absent(),
+                Value<bool> canManage = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<String> tagsJson = const Value.absent(),
@@ -2661,6 +2899,8 @@ class $$CachedCredentialsTableTableTableManager
                 ownerId: ownerId,
                 ownerUsername: ownerUsername,
                 isShared: isShared,
+                canEdit: canEdit,
+                canManage: canManage,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 tagsJson: tagsJson,
@@ -2702,6 +2942,8 @@ typedef $$CachedCredentialGroupsTableTableCreateCompanionBuilder =
       required String icon,
       Value<String?> teamGroupId,
       Value<int> credentialCount,
+      Value<bool> canManage,
+      Value<bool> isPrivate,
       Value<int> rowid,
     });
 typedef $$CachedCredentialGroupsTableTableUpdateCompanionBuilder =
@@ -2711,6 +2953,8 @@ typedef $$CachedCredentialGroupsTableTableUpdateCompanionBuilder =
       Value<String> icon,
       Value<String?> teamGroupId,
       Value<int> credentialCount,
+      Value<bool> canManage,
+      Value<bool> isPrivate,
       Value<int> rowid,
     });
 
@@ -2745,6 +2989,16 @@ class $$CachedCredentialGroupsTableTableFilterComposer
 
   ColumnFilters<int> get credentialCount => $composableBuilder(
     column: $table.credentialCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get canManage => $composableBuilder(
+    column: $table.canManage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isPrivate => $composableBuilder(
+    column: $table.isPrivate,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2782,6 +3036,16 @@ class $$CachedCredentialGroupsTableTableOrderingComposer
     column: $table.credentialCount,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get canManage => $composableBuilder(
+    column: $table.canManage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isPrivate => $composableBuilder(
+    column: $table.isPrivate,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CachedCredentialGroupsTableTableAnnotationComposer
@@ -2811,6 +3075,12 @@ class $$CachedCredentialGroupsTableTableAnnotationComposer
     column: $table.credentialCount,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get canManage =>
+      $composableBuilder(column: $table.canManage, builder: (column) => column);
+
+  GeneratedColumn<bool> get isPrivate =>
+      $composableBuilder(column: $table.isPrivate, builder: (column) => column);
 }
 
 class $$CachedCredentialGroupsTableTableTableManager
@@ -2864,6 +3134,8 @@ class $$CachedCredentialGroupsTableTableTableManager
                 Value<String> icon = const Value.absent(),
                 Value<String?> teamGroupId = const Value.absent(),
                 Value<int> credentialCount = const Value.absent(),
+                Value<bool> canManage = const Value.absent(),
+                Value<bool> isPrivate = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedCredentialGroupsTableCompanion(
                 id: id,
@@ -2871,6 +3143,8 @@ class $$CachedCredentialGroupsTableTableTableManager
                 icon: icon,
                 teamGroupId: teamGroupId,
                 credentialCount: credentialCount,
+                canManage: canManage,
+                isPrivate: isPrivate,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2880,6 +3154,8 @@ class $$CachedCredentialGroupsTableTableTableManager
                 required String icon,
                 Value<String?> teamGroupId = const Value.absent(),
                 Value<int> credentialCount = const Value.absent(),
+                Value<bool> canManage = const Value.absent(),
+                Value<bool> isPrivate = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedCredentialGroupsTableCompanion.insert(
                 id: id,
@@ -2887,6 +3163,8 @@ class $$CachedCredentialGroupsTableTableTableManager
                 icon: icon,
                 teamGroupId: teamGroupId,
                 credentialCount: credentialCount,
+                canManage: canManage,
+                isPrivate: isPrivate,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

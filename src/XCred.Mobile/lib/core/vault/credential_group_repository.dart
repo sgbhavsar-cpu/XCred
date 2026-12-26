@@ -38,20 +38,21 @@ class CredentialGroupRepository {
   }
 
   /// Returns the new group's id so a caller (the "+" next to a Group picker) can select it.
-  Future<String> create({required String name, required String icon}) async {
+  Future<String> create({required String name, required String icon, bool isPrivate = false}) async {
     final created = await _api.post<Map<String, dynamic>>(
       '/api/credential-groups',
       (json) => json as Map<String, dynamic>,
-      data: {'name': name, 'icon': icon},
+      data: {'name': name, 'icon': icon, 'isPrivate': isPrivate},
     );
     return created['id'] as String;
   }
 
-  Future<void> rename(String id, {required String name, required String icon}) {
+  /// Leaves [isPrivate] unchanged when omitted.
+  Future<void> rename(String id, {required String name, required String icon, bool? isPrivate}) {
     return _api.put<Map<String, dynamic>>(
       '/api/credential-groups/$id',
       (json) => json as Map<String, dynamic>,
-      data: {'name': name, 'icon': icon},
+      data: {'name': name, 'icon': icon, 'isPrivate': ?isPrivate},
     );
   }
 

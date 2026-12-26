@@ -32,7 +32,8 @@ function RequireAdmin({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <BrowserRouter basename={ROUTER_BASENAME}>
-      <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
+      {/* Bottom right, and click-through: at the top it sat over the page action buttons. */}
+      <Toaster position="bottom-right" toastOptions={{ duration: 4000, style: { pointerEvents: 'none' } }} />
       <Routes>
         {/* Public */}
         <Route path="/login" element={<LoginPage />} />

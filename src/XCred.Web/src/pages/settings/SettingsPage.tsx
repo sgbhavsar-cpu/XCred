@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/authStore';
 import { deriveKey, generateSalt, generateKeyPair, encryptPrivateKey, decryptPrivateKey, decryptKeyWithPrivateKey, encryptKeyWithPublicKey, decrypt } from '@/lib/crypto';
 import { encryptCredentialData } from '@/lib/vault';
 import { formatDateTime } from '@/lib/utils';
+import { roleLabel } from '@/lib/roles';
 import { parseCsv } from '@/lib/csv';
 import RestoreAccountKeysModal from './components/RestoreAccountKeysModal';
 import type { BackupWithKeys } from './components/RestoreAccountKeysModal';
@@ -77,7 +78,7 @@ function ProfileTab({ user }: { user: ReturnType<typeof useAuthStore.getState>['
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Info label="Username" value={profile?.username ?? user?.username} />
         <Info label="Email" value={profile?.email ?? user?.email} />
-        <Info label="Role" value={profile?.role ?? user?.role} />
+        <Info label="Role" value={roleLabel(profile?.role ?? user?.role)} />
         <Info label="Member Since" value={profile?.createdAt ? formatDateTime(profile.createdAt) : '—'} />
         <Info label="Last Login" value={profile?.lastLoginAt ? formatDateTime(profile.lastLoginAt) : 'N/A'} className="sm:col-span-2" />
       </div>

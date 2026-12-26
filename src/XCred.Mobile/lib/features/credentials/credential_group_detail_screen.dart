@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/error_messages.dart';
 import '../../core/providers/core_providers.dart';
 import '../../core/providers/vault_providers.dart';
 import '../../core/vault/credential_type_meta.dart';
+import '../../core/widgets/privacy.dart';
 
 /// MOB-CGRP-01 — member list + add-existing/add-new/remove, rename, delete. Mirrors the
 /// web app's `CredentialGroupDetailPage.tsx`.
@@ -98,7 +100,31 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to rename.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to rename.'))));
+      }
+    }
+  }
+
+  Future<void> _togglePrivacy() async {
+    final group = _group!;
+    final makePrivate = group['isPrivate'] != true;
+    if (!await confirmPrivacyChange(context,
+        kind: 'credential group', name: group['name'] as String, makePrivate: makePrivate)) {
+      return;
+    }
+    try {
+      await ref.read(credentialGroupRepositoryProvider).rename(
+            widget.groupId,
+            name: group['name'] as String,
+            icon: group['icon'] as String,
+            isPrivate: makePrivate,
+          );
+      ref.invalidate(credentialGroupsProvider);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to update.'))));
       }
     }
   }
@@ -131,7 +157,7 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to delete.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to delete.'))));
       }
     }
   }
@@ -145,7 +171,7 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to remove.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to remove.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -154,8 +180,9 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
 
   Future<void> _addExisting() async {
     final vault = await ref.read(vaultProvider.future);
-    final candidates =
-        vault.credentials.where((c) => c.credentialGroupId != widget.groupId).toList();
+    final candidates = vault.credentials
+        .where((c) => c.canEdit && c.credentialGroupId != widget.groupId)
+        .toList();
 
     if (!mounted) return;
     final selectedId = await showDialog<String>(
@@ -189,7 +216,7 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to add.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to add.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -203,7 +230,12 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
       appBar: AppBar(
         title: Text(_loading ? '' : (group != null ? group['name'] as String : 'Group')),
         actions: [
-          if (group != null) ...[
+          if (group != null && group['canManage'] != false) ...[
+            if (group['isOwner'] == true)
+              IconButton(
+                  icon: Icon(group['isPrivate'] == true ? Icons.lock_outline : Icons.lock_open_outlined),
+                  tooltip: group['isPrivate'] == true ? 'Make public' : 'Make private',
+                  onPressed: _togglePrivacy),
             IconButton(
                 icon: const Icon(Icons.edit_outlined), tooltip: 'Rename', onPressed: _rename),
             IconButton(
@@ -239,6 +271,9 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
                                 style: const TextStyle(fontSize: 28)),
                             title: Text('${group['credentialCount']} credential'
                                 '${group['credentialCount'] == 1 ? '' : 's'}'),
+                            subtitle: group['isPrivate'] == true
+                                ? const Text('Private: only you can see this group')
+                                : null,
                             trailing: OutlinedButton.icon(
                               onPressed: _busy ? null : _addExisting,
                               icon: const Icon(Icons.add, size: 16),
@@ -254,12 +289,14 @@ class _CredentialGroupDetailScreenState extends ConsumerState<CredentialGroupDet
                               title: Text(_names[c['id']] ?? '…'),
                               subtitle: Text(credentialTypeLabel(c['type'] as String)),
                               onTap: () => context.push('/credentials/${c['id']}'),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.close, size: 20),
-                                tooltip: 'Remove from group',
-                                onPressed:
-                                    _busy ? null : () => _removeMember(c['id'] as String),
-                              ),
+                              trailing: c['canEdit'] == false
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.close, size: 20),
+                                      tooltip: 'Remove from group',
+                                      onPressed:
+                                          _busy ? null : () => _removeMember(c['id'] as String),
+                                    ),
                             ),
                         ],
                       ),

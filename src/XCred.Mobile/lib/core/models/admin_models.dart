@@ -114,6 +114,7 @@ const List<String> kAuditActions = [
   'Registered',
   'AccountApproved',
   'AccountDeactivated',
+  'RoleChanged',
   'PasswordChanged',
   'MasterPasswordChanged',
   'CredentialCreated',

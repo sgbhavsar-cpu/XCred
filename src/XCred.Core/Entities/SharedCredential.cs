@@ -15,7 +15,8 @@ public class SharedCredential
     public Guid? SharedWithGroupId { get; set; }
     public Group? SharedWithGroup { get; set; }
 
-    public string Permission { get; set; } = "Read";  // "Read" only for v1
+    // Unused: what a recipient may do follows from their role (see VaultAccessService).
+    public string Permission { get; set; } = "Read";
 
     // Credential key encrypted with recipient's public key
     public string EncryptedCredentialKey { get; set; } = string.Empty;

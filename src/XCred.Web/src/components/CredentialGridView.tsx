@@ -3,6 +3,7 @@ import { Eye, EyeOff, Copy, Check, Trash2, Share2 } from 'lucide-react';
 import api from '@/api/client';
 import { credentialTypeLabel, credentialTypeIcon, formatDate, cn } from '@/lib/utils';
 import { CREDENTIAL_GRID_COLUMNS, readGridField } from '@/lib/gridColumns';
+import { useAuthStore } from '@/store/authStore';
 import type { CredentialListItem, DecryptedCredentialMeta } from '@/hooks/useDecryptedCredentials';
 
 const MASK = '••••••••';
@@ -25,6 +26,7 @@ export default function CredentialGridView({ credentials, decrypted, onOpen, onD
   sharedWith?: (id: string) => string[];
   onShowShares?: (id: string) => void;
 }) {
+  const myId = useAuthStore(s => s.user?.id);
   const selectable = !!selectedIds && !!onToggleSelect;
   const selectionActive = selectable && selectedIds.size > 0;
   const allSelected = selectable && credentials.length > 0 && credentials.every(c => selectedIds.has(c.id));
@@ -125,6 +127,11 @@ export default function CredentialGridView({ credentials, decrypted, onOpen, onD
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium text-slate-800 truncate">{meta?.name ?? '…'}</span>
                     {isExpired && <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full font-medium shrink-0">Expired</span>}
+                    {cred.ownerId !== myId && (
+                      <span data-testid="shared-by" className="text-[10px] bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded-full font-medium shrink-0">
+                        From {cred.ownerUsername}{!cred.canEdit && ' · view only'}
+                      </span>
+                    )}
                     {(sharedWith?.(cred.id).length ?? 0) > 0 && (
                       <button type="button" data-testid="shared-icon" onClick={e => { e.stopPropagation(); onShowShares?.(cred.id); }}
                         title={`Shared with ${sharedWith!(cred.id).join(', ')} — click to manage`}
@@ -156,10 +163,12 @@ export default function CredentialGridView({ credentials, decrypted, onOpen, onD
                 </td>
                 <td className="px-4 py-2.5 whitespace-nowrap text-slate-400 text-xs">{formatDate(cred.updatedAt)}</td>
                 <td className="px-4 py-2.5 whitespace-nowrap">
-                  <button onClick={e => onDelete(cred.id, e)} title="Delete"
-                    className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {cred.canManage && (
+                    <button onClick={e => onDelete(cred.id, e)} title="Delete"
+                      className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </td>
               </tr>
             );

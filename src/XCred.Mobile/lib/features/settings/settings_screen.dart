@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_response.dart';
+import '../../core/auth/roles.dart';
 import '../../core/crypto/crypto_service.dart';
 import '../../core/models/settings_models.dart';
 import '../../core/providers/core_providers.dart';
@@ -342,6 +343,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     var failed = 0;
     final results = <Map<String, dynamic>>[];
     for (final item in vault.credentials) {
+      if (item.ownerId != session.userId) continue; // export our own vault only, as on the web
       try {
         final fields = await crypto.decryptCredentialFields(
           encryptedData: item.encryptedData,
@@ -488,7 +490,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               children: [
                                 ListTile(title: const Text('Username'), subtitle: Text(profile.username)),
                                 ListTile(title: const Text('Email'), subtitle: Text(profile.email)),
-                                ListTile(title: const Text('Role'), subtitle: Text(profile.role)),
+                                ListTile(title: const Text('Role'), subtitle: Text(roleInfo(profile.role).label)),
                                 ListTile(
                                     title: const Text('Member Since'),
                                     subtitle: Text(_formatDate(profile.createdAt))),

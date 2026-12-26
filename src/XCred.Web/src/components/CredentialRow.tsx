@@ -2,6 +2,7 @@ import { Eye, Edit2, CopyPlus, KeyRound, Trash2, GripVertical, Folder, Share2 } 
 import { useDraggable } from '@dnd-kit/core';
 import { credentialTypeLabel, credentialTypeIcon, formatDate, cn } from '@/lib/utils';
 import { CREDENTIAL_FIELDS } from '@/lib/vault';
+import { useAuthStore } from '@/store/authStore';
 import type { CredentialListItem, DecryptedCredentialMeta } from '@/hooks/useDecryptedCredentials';
 
 /** Shared row rendering used by the Credentials, Folders, and Tags pages so an expanded
@@ -11,10 +12,11 @@ import type { CredentialListItem, DecryptedCredentialMeta } from '@/hooks/useDec
  *  `onEdit`/`onDuplicate`/`onCopyPassword` are optional too, so a caller that doesn't wire them
  *  up (there currently isn't one, but keeps this component reusable) just gets View/Delete as
  *  before. The Copy Password button only renders when this credential's type actually has a
- *  password-type field — nothing to copy for types that don't. */
+ *  password-type field — nothing to copy for types that don't. Edit/Delete/dragging are withheld
+ *  here, for every page, when this user may only view (or not delete) the credential. */
 export default function CredentialRow({
   cred, decrypted, onOpen, onEdit, onDuplicate, onCopyPassword, onDelete, onTagClick,
-  indent, draggable, selectable, selected, selectionActive, onToggleSelect, folderLabel, sharedWith, onShowShares,
+  indent, draggable: draggableProp, selectable, selected, selectionActive, onToggleSelect, folderLabel, sharedWith, onShowShares,
 }: {
   cred: CredentialListItem;
   decrypted?: DecryptedCredentialMeta;
@@ -38,6 +40,8 @@ export default function CredentialRow({
   sharedWith?: string[];
   onShowShares?: () => void;
 }) {
+  const myId = useAuthStore(s => s.user?.id);
+  const draggable = draggableProp && cred.canEdit;
   const isExpired = cred.expiryDate && new Date(cred.expiryDate) < new Date();
   const hasPasswordField = (CREDENTIAL_FIELDS[cred.type] ?? []).some(f => f.type === 'password' || f.type === 'accounts');
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -70,6 +74,12 @@ export default function CredentialRow({
         <div className="flex items-center gap-2 min-w-0">
           <p className="text-sm font-semibold text-slate-800 truncate">{decrypted?.name ?? '…'}</p>
           {isExpired && <span className="text-xs bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full font-medium shrink-0">Expired</span>}
+          {cred.ownerId !== myId && (
+            <span data-testid="shared-by" title={cred.canEdit ? 'Shared with you — you can edit it' : 'Shared with you — view only'}
+              className="text-[11px] bg-sky-50 text-sky-700 rounded-full px-1.5 py-0.5 font-medium shrink-0">
+              From {cred.ownerUsername}{!cred.canEdit && ' · view only'}
+            </span>
+          )}
           {sharedWith && sharedWith.length > 0 && (
             <button type="button" data-testid="shared-icon" onClick={e => { e.stopPropagation(); onShowShares?.(); }}
               title={`Shared with ${sharedWith.join(', ')} — click to manage`}
@@ -107,7 +117,7 @@ export default function CredentialRow({
           className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-indigo-600 transition-colors" title="View">
           <Eye className="w-3.5 h-3.5" />
         </button>
-        {onEdit && (
+        {onEdit && cred.canEdit && (
           <button onClick={e => { e.stopPropagation(); onEdit(); }}
             className="p-1.5 rounded hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors" title="Edit">
             <Edit2 className="w-3.5 h-3.5" />
@@ -125,10 +135,12 @@ export default function CredentialRow({
             <CopyPlus className="w-3.5 h-3.5" />
           </button>
         )}
-        <button onClick={onDelete}
-          className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Delete">
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+        {cred.canManage && (
+          <button onClick={onDelete}
+            className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Delete">
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
     </div>
   );

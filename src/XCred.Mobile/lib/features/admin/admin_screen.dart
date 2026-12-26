@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/error_messages.dart';
+import '../../core/auth/roles.dart';
 import '../../core/models/admin_models.dart';
 import '../../core/providers/admin_providers.dart';
 import '../../core/providers/core_providers.dart';
@@ -62,6 +63,10 @@ Widget _statusPill(BuildContext context, AdminUserSummary u) {
   );
 }
 
+final _roleItems = [
+  for (final r in kRoles) DropdownMenuItem(value: r.value, child: Text(r.label)),
+];
+
 class _UsersTab extends ConsumerStatefulWidget {
   const _UsersTab();
 
@@ -78,7 +83,8 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text("Change ${user.username}'s Role?"),
-        content: Text('Change role from ${user.role} to $newRole?'),
+        content: Text('Change role from ${roleInfo(user.role).label} to ${roleInfo(newRole).label}?\n\n'
+            '${roleInfo(newRole).label}: ${roleInfo(newRole).description}.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
@@ -197,14 +203,11 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
                                     Expanded(
                                       child: DropdownButtonFormField<String>(
                                         key: ValueKey('role_${u.id}'),
-                                        initialValue: u.role,
+                                        initialValue: roleInfo(u.role).value,
                                         isExpanded: true,
                                         decoration:
                                             const InputDecoration(labelText: 'Role', isDense: true),
-                                        items: const [
-                                          DropdownMenuItem(value: 'User', child: Text('User')),
-                                          DropdownMenuItem(value: 'Admin', child: Text('Admin')),
-                                        ],
+                                        items: _roleItems,
                                         onChanged: busy
                                             ? null
                                             : (v) => v == null ? null : _changeRole(u, v),
@@ -245,11 +248,14 @@ class _PendingTab extends ConsumerStatefulWidget {
 
 class _PendingTabState extends ConsumerState<_PendingTab> {
   String? _busyUserId;
+  final Map<String, String> _roles = {}; // user id → role picked for them
+
+  String _roleFor(AdminUserSummary user) => _roles[user.id] ?? kDefaultRole;
 
   Future<void> _approve(AdminUserSummary user) async {
     setState(() => _busyUserId = user.id);
     try {
-      await ref.read(adminRepositoryProvider).approveUser(user.id);
+      await ref.read(adminRepositoryProvider).approveUser(user.id, role: _roleFor(user));
       await ref.read(adminUsersProvider.notifier).refresh();
     } catch (e) {
       if (mounted) {
@@ -287,13 +293,39 @@ class _PendingTabState extends ConsumerState<_PendingTab> {
               final busy = _busyUserId == u.id;
               return Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: ListTile(
-                  title: Text(u.username, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text('${u.email}\nRegistered ${_formatDate(u.createdAt)}'),
-                  isThreeLine: true,
-                  trailing: FilledButton(
-                    onPressed: busy ? null : () => _approve(u),
-                    child: const Text('Approve'),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(u.username, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text('${u.email}\nRegistered ${_formatDate(u.createdAt)}',
+                          style: const TextStyle(fontSize: 12)),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('approve_role_${u.id}'),
+                              initialValue: _roleFor(u),
+                              isExpanded: true,
+                              decoration: const InputDecoration(labelText: 'Role', isDense: true),
+                              items: _roleItems,
+                              onChanged:
+                                  busy ? null : (v) => setState(() => _roles[u.id] = v!),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: busy ? null : () => _approve(u),
+                            child: const Text('Approve'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(roleInfo(_roleFor(u)).description,
+                          style: const TextStyle(fontSize: 12)),
+                    ],
                   ),
                 ),
               );

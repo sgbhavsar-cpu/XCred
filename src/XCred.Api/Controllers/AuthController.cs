@@ -43,7 +43,7 @@ public class AuthController(
             PublicKey = req.PublicKey,
             EncryptedPrivateKey = req.EncryptedPrivateKey,
             PrivateKeyIv = req.PrivateKeyIv,
-            Role = isFirstUser ? Roles.Admin : Roles.User,
+            Role = isFirstUser ? Roles.Admin : Roles.ReadOnly,
             IsApproved = isFirstUser
         };
 

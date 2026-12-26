@@ -17,6 +17,7 @@ import '../../core/vault/credential_fields.dart';
 import '../../core/vault/credential_type_meta.dart';
 import '../../core/widgets/clearable_search_field.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/privacy.dart';
 import '../../core/widgets/option_picker.dart';
 import '../../core/widgets/selection_app_bar.dart';
 import '../../core/widgets/toolbar_icon_button.dart';
@@ -126,10 +127,10 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
   /// Shares every credential in the group (all of them, not just the ones the current search shows).
   void _shareGroup(CredentialGroupSummary group, List<CredentialListItem> visibleMembers) {
     final all = ref.read(vaultProvider).value?.credentials ?? const <CredentialListItem>[];
-    final ids = [for (final c in all) if (c.credentialGroupId == group.id) c.id];
+    final ids = [for (final c in all) if (c.credentialGroupId == group.id && c.canManage) c.id];
     if (ids.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('This group has no credentials to share yet.')));
+          .showSnackBar(const SnackBar(content: Text('This group has no credentials you can share.')));
       return;
     }
     showBulkShareSheet(context, credentialIds: ids, title: group.name, onApplied: () {});
@@ -160,7 +161,7 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Failed to delete.')));
+            .showSnackBar(SnackBar(content: Text(serverReasonOr(e, 'Failed to delete.'))));
       }
     }
   }
@@ -180,11 +181,12 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
       appBar: buildSelectionAwareAppBar(
         normalTitle: 'Credentials',
         normalActions: [
-          IconButton(
-            icon: const Icon(Icons.create_new_folder_outlined),
-            tooltip: 'New Credential Group',
-            onPressed: _createGroup,
-          ),
+          if (ref.watch(canMaintainProvider))
+            IconButton(
+              icon: const Icon(Icons.create_new_folder_outlined),
+              tooltip: 'New Credential Group',
+              onPressed: _createGroup,
+            ),
         ],
         selectedCount: _selectedIds.length,
         onClearSelection: () => setState(_selectedIds.clear),
@@ -371,7 +373,7 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
     return [
       ListTile(
         leading: Text(group.icon, style: const TextStyle(fontSize: 22)),
-        title: Text(group.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: PrivacyTitle(group.name, isPrivate: group.isPrivate),
         subtitle: Text('${members.length} credential${members.length == 1 ? '' : 's'}'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -394,17 +396,20 @@ class _CredentialsTreeScreenState extends ConsumerState<CredentialsTreeScreen> {
                     _deleteGroup(group);
                 }
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Add credential'))),
-                PopupMenuItem(
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Add credential'))),
+                const PopupMenuItem(
                     value: 'share',
                     child: ListTile(leading: Icon(Icons.share_outlined), title: Text('Share all in this group'))),
                 PopupMenuItem(
                     value: 'manage',
-                    child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Manage group'))),
-                PopupMenuItem(
-                    value: 'delete',
-                    child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete group'))),
+                    child: ListTile(
+                        leading: const Icon(Icons.settings_outlined),
+                        title: Text(group.canManage ? 'Manage group' : 'Open group'))),
+                if (group.canManage)
+                  const PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete group'))),
               ],
             ),
             Icon(isOpen ? Icons.expand_less : Icons.expand_more),
@@ -477,7 +482,7 @@ class _SyncConflictBanner extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Sync conflict: changed elsewhere while you were offline. '
+                  'Sync conflict: changed elsewhere (or no longer editable by you) while you were offline. '
                   'Your local edit was not applied.',
                   style:
                       TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onErrorContainer),

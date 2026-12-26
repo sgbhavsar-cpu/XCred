@@ -4,7 +4,7 @@ import { Save, X, Plus, Trash2, Eye, EyeOff, Wand2, ExternalLink, Mail, Phone, T
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
-import { encryptCredentialData, decryptCredentialData, CREDENTIAL_FIELDS, CREDENTIAL_TYPES } from '@/lib/vault';
+import { encryptCredentialData, reencryptCredentialData, decryptCredentialData, CREDENTIAL_FIELDS, CREDENTIAL_TYPES } from '@/lib/vault';
 import type { FieldDef } from '@/lib/vault';
 import { credentialTypeLabel, credentialTypeIcon, isValidUrl } from '@/lib/utils';
 import { passwordStrength } from '@/lib/crypto';
@@ -28,7 +28,10 @@ export default function CredentialFormPage() {
   const [searchParams] = useSearchParams();
   const isEdit = Boolean(id);
 
-  const { publicKey, privateKey } = useAuthStore();
+  const { publicKey, privateKey, user, canMaintain } = useAuthStore();
+  const canCreateContainers = canMaintain();
+  // The version being edited: its key is reused, and its IV detects someone else's concurrent edit.
+  const [original, setOriginal] = useState<{ encryptedCredentialKey: string; dataIv: string; isOwner: boolean } | null>(null);
 
   const [type, setType] = useState('WebsiteLogin');
   const [name, setName] = useState('');
@@ -68,6 +71,12 @@ export default function CredentialFormPage() {
       try {
         const res = await api.get(`/credentials/${id}`);
         const cred = res.data.data;
+        if (!cred.canEdit) {
+          toast.error('You can only view this credential.');
+          navigate(`/credentials/${id}`, { replace: true });
+          return;
+        }
+        setOriginal({ encryptedCredentialKey: cred.encryptedCredentialKey, dataIv: cred.dataIv, isOwner: cred.ownerId === user?.id });
         setType(cred.type);
         setExpiryDate(cred.expiryDate ? cred.expiryDate.split('T')[0] : '');
         setFolderId(cred.folderId ?? '');
@@ -94,6 +103,7 @@ export default function CredentialFormPage() {
       }
     };
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, isEdit, privateKey]);
 
   // Reset fields when type changes (only on create)
@@ -143,7 +153,10 @@ export default function CredentialFormPage() {
         ...fields,
       };
 
-      const { encryptedData, dataIv, encryptedCredentialKey } = await encryptCredentialData(payload, publicKey);
+      if (isEdit && (!original || !privateKey)) throw new Error('Credential is not loaded.');
+      const { encryptedData, dataIv, encryptedCredentialKey } = isEdit
+        ? await reencryptCredentialData(payload, original!.encryptedCredentialKey, privateKey!)
+        : await encryptCredentialData(payload, publicKey);
 
       const body = {
         type,
@@ -157,7 +170,7 @@ export default function CredentialFormPage() {
       };
 
       if (isEdit) {
-        await api.put(`/credentials/${id}`, body);
+        await api.put(`/credentials/${id}`, { ...body, expectedDataIv: original!.dataIv });
         toast.success('Credential updated.');
       } else {
         await api.post('/credentials', body);
@@ -279,8 +292,8 @@ export default function CredentialFormPage() {
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
           <h3 className="font-medium text-slate-800 text-sm">Organisation</h3>
 
-          {/* Tags */}
-          <div>
+          {/* Tags are personal to the owner */}
+          {(!isEdit || original?.isOwner) && <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Tags</label>
             {allTags.length === 0
               ? <p className="text-xs text-slate-400">No tags yet. <Link to="/tags" className="text-indigo-600 hover:underline">Create tags</Link> first.</p>
@@ -297,14 +310,14 @@ export default function CredentialFormPage() {
                   ))}
                 </div>
               )}
-          </div>
+          </div>}
 
           {/* Folder */}
           <div data-field="folderId">
             <label className="block text-sm font-medium text-slate-700 mb-1">Folder</label>
             <Select name="folderId" ariaLabel="Folder" value={folderId} onChange={setFolderId}
               options={[{ value: '', label: 'No Folder' }, ...allFolders.map(f => ({ value: f.id, label: f.name }))]}
-              onCreate={() => setCreating('folder')} createTitle="Create a new folder" />
+              onCreate={canCreateContainers ? () => setCreating('folder') : undefined} createTitle="Create a new folder" />
           </div>
 
           {/* Credential Group */}
@@ -314,8 +327,8 @@ export default function CredentialFormPage() {
             </label>
             <Select name="credentialGroupId" ariaLabel="Credential Group" value={credentialGroupId} onChange={setCredentialGroupId}
               options={[{ value: '', label: 'No Credential Group' }, ...allCredentialGroups.map(g => ({ value: g.id, label: g.name, icon: g.icon }))]}
-              onCreate={() => setCreating('group')} createTitle="Create a new credential group" />
-            {allCredentialGroups.length === 0 && (
+              onCreate={canCreateContainers ? () => setCreating('group') : undefined} createTitle="Create a new credential group" />
+            {allCredentialGroups.length === 0 && canCreateContainers && (
               <p className="text-xs text-slate-400 mt-1">No credential groups yet. Use the <strong>+</strong> button to create one and bundle related credentials (e.g. a bank's cards and logins).</p>
             )}
           </div>

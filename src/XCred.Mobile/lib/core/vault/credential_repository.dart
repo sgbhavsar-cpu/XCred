@@ -44,6 +44,7 @@ class CredentialRepository {
       final data = await _api.get<List<dynamic>>(
         '/api/credentials',
         (json) => json as List<dynamic>,
+        query: {'includeShared': true},
       );
       final items =
           data.map((e) => CredentialListItem.fromJson(e as Map<String, dynamic>)).toList();
@@ -156,7 +157,8 @@ class CredentialRepository {
 
   /// Replaces the encrypted payload (data + IV) of many credentials in one call — bulk notes /
   /// custom-field edits, done client-side because the server never sees plaintext. Each item is
-  /// `{id, encryptedData, dataIv}`; the per-credential key is unchanged. Mirrors web's
+  /// `{id, encryptedData, dataIv, expectedDataIv}`; the per-credential key is unchanged, and
+  /// anything edited since `expectedDataIv` is skipped rather than overwritten. Mirrors web's
   /// `PATCH /credentials/bulk-update-data`.
   Future<BulkResult> bulkUpdateData(List<Map<String, String>> items) async {
     final data = await _api.patch<Map<String, dynamic>>(
@@ -198,29 +200,14 @@ class CredentialRepository {
   }
 
   /// Assigns (or clears, when [groupId] is null) a credential's Credential Group without
-  /// touching its encrypted payload — mirrors the web app's `assignToGroup`: fetch the
-  /// current ciphertext blind (no decrypt needed), PUT it back with every other field
-  /// unchanged except `credentialGroupId`. Used by the group detail screen's "add
-  /// existing" / "remove from group" actions.
+  /// touching its encrypted payload. Used by the group detail screen's "add existing" /
+  /// "remove from group" actions.
   Future<void> setCredentialGroup(String credentialId, String? groupId) async {
-    final current = await _api.get<Map<String, dynamic>>(
-      '/api/credentials/$credentialId',
-      (json) => json as Map<String, dynamic>,
+    final result = await bulkAssign(
+      credentialIds: [credentialId],
+      updateCredentialGroup: true,
+      credentialGroupId: groupId,
     );
-    await _api.put<Map<String, dynamic>>(
-      '/api/credentials/$credentialId',
-      (json) => json as Map<String, dynamic>,
-      data: {
-        'encryptedData': current['encryptedData'],
-        'dataIv': current['dataIv'],
-        'encryptedCredentialKey': current['encryptedCredentialKey'],
-        'expiryDate': current['expiryDate'],
-        'folderId': current['folderId'],
-        'credentialGroupId': groupId,
-        'tagIds': ((current['tags'] as List<dynamic>?) ?? [])
-            .map((t) => (t as Map<String, dynamic>)['id'])
-            .toList(),
-      },
-    );
+    if (result.updated == 0) throw StateError('The server skipped this credential.');
   }
 }

@@ -26,8 +26,11 @@ import { buildCredentialsCsv, downloadCsv } from '@/lib/csv';
 import { nameMatches, useCredentialSearch } from '@/lib/search';
 import toast from 'react-hot-toast';
 import { apiErrorMessage } from '@/lib/apiError';
+import { useAuthStore } from '@/store/authStore';
+import { PrivacyButton, PrivateBadge, PrivateCheckbox, confirmPrivacyChange } from '@/components/Privacy';
+import type { PrivacyInfo } from '@/components/Privacy';
 
-interface CredGroup { id: string; name: string; icon: string; credentialCount: number }
+interface CredGroup extends PrivacyInfo { id: string; name: string; icon: string; credentialCount: number }
 interface FolderInfo { id: string; name: string }
 interface TagInfo { id: string; name: string; color: string }
 
@@ -36,6 +39,7 @@ const ICON_OPTIONS = ['🏦', '📧', '🌐', '📱', '🏢', '🚗', '🏥', '�
 
 export default function CredentialsPage() {
   const navigate = useNavigate();
+  const canCreateGroups = useAuthStore(s => s.canMaintain());
   const [searchParams, setSearchParams] = useSearchParams();
   const { credentials, decrypted, loading, refetch, deleteCredential, bulkAssign, bulkEdit, bulkDelete, bulkShare, copyPassword, duplicateCredential } = useDecryptedCredentials();
   const { viewMode, setViewMode } = useViewMode();
@@ -60,6 +64,7 @@ export default function CredentialsPage() {
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupIcon, setNewGroupIcon] = useState('🏦');
+  const [newGroupPrivate, setNewGroupPrivate] = useState(false);
 
   // Context info (folder name / tag name) loaded for the header
   const [contextLabel, setContextLabel] = useState<{ icon: React.ReactNode; name: string } | null>(null);
@@ -181,7 +186,7 @@ export default function CredentialsPage() {
     try {
       await bulkAssign([credId], { updateCredentialGroup: true, credentialGroupId: groupId });
       toast.success(groupId ? 'Moved to credential group.' : 'Removed from credential group.');
-    } catch { toast.error('Failed to move credential.'); }
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to move credential.')); }
   });
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
@@ -212,28 +217,38 @@ export default function CredentialsPage() {
   const createGroup = async () => {
     if (!newGroupName.trim()) return;
     try {
-      await api.post('/credential-groups', { name: newGroupName.trim(), icon: newGroupIcon });
+      await api.post('/credential-groups', { name: newGroupName.trim(), icon: newGroupIcon, isPrivate: newGroupPrivate });
       await fetchGroups();
-      setNewGroupName(''); setNewGroupIcon('🏦'); setShowCreateGroup(false);
+      setNewGroupName(''); setNewGroupIcon('🏦'); setNewGroupPrivate(false); setShowCreateGroup(false);
       toast.success('Credential group created.');
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Failed to create credential group.'));
     }
   };
 
+  const togglePrivacy = async (group: CredGroup) => {
+    if (!confirmPrivacyChange('credential group', group.name, !group.isPrivate)) return;
+    try {
+      await api.put(`/credential-groups/${group.id}`, { name: group.name, icon: group.icon, isPrivate: !group.isPrivate });
+      await fetchGroups();
+      toast.success(group.isPrivate ? 'Credential group is now public.' : 'Credential group is now private.');
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to update the credential group.')); }
+  };
+
   const deleteGroup = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm('Delete this credential group? Its credentials will not be deleted, just unlinked.')) return;
+    const scope = groups.find(g => g.id === id)?.isPrivate ? '' : ' for everyone';
+    if (!confirm(`Delete this credential group${scope}? Its credentials will not be deleted, just unlinked.`)) return;
     try {
       await api.delete(`/credential-groups/${id}`);
       await fetchGroups();
       toast.success('Credential group deleted.');
-    } catch { toast.error('Failed to delete credential group.'); }
+    } catch (err) { toast.error(apiErrorMessage(err, 'Failed to delete credential group.')); }
   };
 
   const shareGroup = (group: CredGroup) => {
-    const ids = credentials.filter(c => c.credentialGroupId === group.id).map(c => c.id);
-    if (ids.length === 0) { toast.error('This group has no credentials to share yet.'); return; }
+    const ids = credentials.filter(c => c.canManage && c.credentialGroupId === group.id).map(c => c.id);
+    if (ids.length === 0) { toast.error('This group has no credentials you can share.'); return; }
     setShareScope({ title: group.name, ids });
   };
 
@@ -279,10 +294,12 @@ export default function CredentialsPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={() => setShowCreateGroup(true)}
-            className="flex items-center gap-2 border border-slate-300 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors">
-            <Boxes className="w-4 h-4" /> New Credential Group
-          </button>
+          {canCreateGroups && (
+            <button onClick={() => setShowCreateGroup(true)}
+              className="flex items-center gap-2 border border-slate-300 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors">
+              <Boxes className="w-4 h-4" /> New Credential Group
+            </button>
+          )}
           <button onClick={() => navigate('/credentials/new')}
             className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors">
             <Plus className="w-4 h-4" /> Add Credential
@@ -305,8 +322,9 @@ export default function CredentialsPage() {
           </div>
           <input value={newGroupName} onChange={e => setNewGroupName(e.target.value)} placeholder='e.g. "HDFC Bank"' autoFocus
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <PrivateCheckbox checked={newGroupPrivate} onChange={setNewGroupPrivate} />
           <div className="flex gap-2">
-            <button onClick={() => { setShowCreateGroup(false); setNewGroupName(''); }}
+            <button onClick={() => { setShowCreateGroup(false); setNewGroupName(''); setNewGroupPrivate(false); }}
               className="flex-1 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50">Cancel</button>
             <button onClick={createGroup} className="flex-1 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700">Create</button>
           </div>
@@ -405,7 +423,7 @@ export default function CredentialsPage() {
                     {isOpen ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
                     <span className="text-2xl shrink-0">{group.icon}</span>
                     <div className="flex-1 min-w-[7rem]">
-                      <p className="text-sm font-semibold text-slate-800 break-words sm:truncate">{group.name}</p>
+                      <p className="text-sm font-semibold text-slate-800 break-words sm:truncate">{group.name}{group.isPrivate && <> <PrivateBadge /></>}</p>
                       <p className="text-xs text-slate-400">{members.length} credential{members.length !== 1 ? 's' : ''}</p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0 w-full sm:w-auto justify-end">
@@ -421,10 +439,13 @@ export default function CredentialsPage() {
                         className="p-1.5 rounded hover:bg-slate-100 text-slate-400 hover:text-indigo-600 transition-colors" title="Manage group (rename, add existing credential)">
                         <Settings className="w-3.5 h-3.5" />
                       </button>
-                      <button onClick={e => deleteGroup(group.id, e)}
-                        className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Delete group">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <PrivacyButton item={group} onToggle={() => togglePrivacy(group)} />
+                      {group.canManage && (
+                        <button onClick={e => deleteGroup(group.id, e)}
+                          className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors" title="Delete group">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </DroppableRow>
 

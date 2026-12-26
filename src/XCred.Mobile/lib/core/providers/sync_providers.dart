@@ -50,8 +50,9 @@ class SyncNotifier extends Notifier<SyncState> {
 
     final conflicts = <PendingMutationConflict>[];
     for (final mutation in pending) {
+      Map<String, dynamic>? current;
       try {
-        final current = await api.get<Map<String, dynamic>>(
+        current = await api.get<Map<String, dynamic>>(
           '/api/credentials/${mutation.entityId}',
           (json) => json as Map<String, dynamic>,
         );
@@ -78,11 +79,18 @@ class SyncNotifier extends Notifier<SyncState> {
         );
         await db.deletePendingMutation(mutation.id);
       } on ApiException catch (e) {
-        if (e.code == 'NETWORK_ERROR') break; // still offline — stop, retry on next flush
-        // A real server rejection (e.g. the credential was deleted elsewhere) leaves the
-        // mutation queued rather than looping on it forever or silently dropping it —
-        // full resolution UI for this case is a follow-up, not this sprint's scope.
-        break;
+        // Still offline, or the session ended — stop, retry on next flush.
+        if (e.code == 'NETWORK_ERROR' || e.code == 'UNAUTHORIZED') break;
+        // A real server rejection (deleted elsewhere, share revoked, no longer allowed to
+        // edit it) will never succeed on retry. Surface it like any other conflict, so the
+        // user can discard it and it doesn't hold up the edits queued behind it.
+        conflicts.add(PendingMutationConflict(
+          mutationId: mutation.id,
+          entityId: mutation.entityId,
+          entityLabel: current == null
+              ? 'A credential you can no longer open'
+              : await _describe(crypto, session, current),
+        ));
       }
       // Each mutation does at least one network round-trip — the notifier (and its ref)
       // can be disposed mid-loop if the widget tree unmounts (e.g. logout) while a flush

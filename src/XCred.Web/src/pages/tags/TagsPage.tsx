@@ -21,7 +21,7 @@ const PRESET_COLORS = ['#6366f1','#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf
 
 export default function TagsPage() {
   const navigate = useNavigate();
-  const { credentials, decrypted, loading: credsLoading, deleteCredential, bulkEdit, bulkDelete, bulkShare, copyPassword, duplicateCredential } = useDecryptedCredentials();
+  const { credentials, decrypted, loading: credsLoading, deleteCredential, bulkEdit, bulkDelete, bulkShare, copyPassword, duplicateCredential } = useDecryptedCredentials({ includeShared: false }); // tags are personal
   const shares = useCredentialShares(decrypted);
   const sharedNames = (id: string) => shares.activeFor(id).map(s => s.sharedWithUsername ?? s.sharedWithGroupName ?? '?');
 

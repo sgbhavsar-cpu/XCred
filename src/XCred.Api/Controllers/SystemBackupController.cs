@@ -179,6 +179,9 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
                 await db.SaveChangesAsync();
             }
 
+            // Backups taken before the Maintainer/ReadOnly split carry the old "User" role.
+            foreach (var u in users) u.Role = Roles.Normalize(u.Role);
+
             // Insertion order matches FK dependencies (parents before children).
             db.Users.AddRange(users); await db.SaveChangesAsync();
             db.Groups.AddRange(groups); await db.SaveChangesAsync();

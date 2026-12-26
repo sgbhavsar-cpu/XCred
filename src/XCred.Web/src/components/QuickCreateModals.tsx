@@ -7,6 +7,7 @@ import Select from '@/components/Select';
 import { cn } from '@/lib/utils';
 import type { SelectOption } from '@/components/Select';
 import { apiErrorMessage } from '@/lib/apiError';
+import { PrivateCheckbox } from '@/components/Privacy';
 
 /** Small "create it right here" dialogs behind the "+" button next to the Folder / Credential Group
  *  dropdowns, so a record can be made without leaving (and losing) the editor that needs it.
@@ -51,13 +52,14 @@ export function QuickCreateFolderModal({ parentOptions, defaultParentId = '', on
 }) {
   const [name, setName] = useState('');
   const [parentId, setParentId] = useState(defaultParentId);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      const res = await api.post('/folders', { name: name.trim(), parentFolderId: parentId || null });
+      const res = await api.post('/folders', { name: name.trim(), parentFolderId: parentId || null, isPrivate });
       toast.success('Folder created.');
       onCreated(res.data.data);
     } catch (err) {
@@ -76,6 +78,7 @@ export function QuickCreateFolderModal({ parentOptions, defaultParentId = '', on
         <Select value={parentId} onChange={setParentId} ariaLabel="Parent folder"
           options={[{ value: '', label: 'None (top-level)' }, ...parentOptions]} />
       </div>
+      <PrivateCheckbox checked={isPrivate} onChange={setIsPrivate} />
     </Shell>
   );
 }
@@ -88,13 +91,14 @@ export function QuickCreateGroupModal({ onCreated, onClose }: {
 }) {
   const [name, setName] = useState('');
   const [icon, setIcon] = useState(GROUP_ICONS[0]);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
     try {
-      const res = await api.post('/credential-groups', { name: name.trim(), icon });
+      const res = await api.post('/credential-groups', { name: name.trim(), icon, isPrivate });
       toast.success('Credential group created.');
       onCreated(res.data.data);
     } catch (err) {
@@ -117,6 +121,7 @@ export function QuickCreateGroupModal({ onCreated, onClose }: {
       <input value={name} onChange={e => setName(e.target.value)} placeholder='e.g. "HDFC Bank"' autoFocus aria-label="Credential group name"
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } if (e.key === 'Escape') onClose(); }}
         className={textInput} />
+      <PrivateCheckbox checked={isPrivate} onChange={setIsPrivate} />
     </Shell>
   );
 }

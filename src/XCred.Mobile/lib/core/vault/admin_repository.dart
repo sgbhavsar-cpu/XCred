@@ -17,8 +17,12 @@ class AdminRepository {
     return data.map((e) => AdminUserSummary.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<void> approveUser(String id) {
-    return _api.post<String>('/api/admin/users/$id/approve', identityFromData<String>);
+  Future<void> approveUser(String id, {required String role}) {
+    return _api.post<String>(
+      '/api/admin/users/$id/approve',
+      identityFromData<String>,
+      data: {'role': role},
+    );
   }
 
   /// Blocked server-side if `id` is the caller's own account (no "last admin"
