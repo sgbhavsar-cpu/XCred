@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Save, Eye, EyeOff, AlertTriangle, Shield, Bell, User, Download, Upload, CheckCircle2, FileSpreadsheet, FileJson, ShieldOff } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useSearchParams } from 'react-router-dom';
 import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { deriveKey, generateSalt, generateKeyPair, encryptPrivateKey, decryptPrivateKey, decryptKeyWithPrivateKey, encryptKeyWithPublicKey, decrypt } from '@/lib/crypto';
@@ -18,7 +19,9 @@ type Tab = 'profile' | 'security' | 'notifications' | 'backup' | 'import' | 'sha
 
 export default function SettingsPage() {
   const { user, privateKey, setPublicKey, setCryptoKeys } = useAuthStore();
-  const [tab, setTab] = useState<Tab>('profile');
+  // ?tab=import lets the dashboard link straight to a tab.
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'import' ? 'import' : 'profile');
 
   const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     { key: 'profile', label: 'Profile', icon: <User className="w-4 h-4" /> },

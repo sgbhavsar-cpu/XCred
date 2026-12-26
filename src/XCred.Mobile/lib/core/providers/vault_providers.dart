@@ -19,6 +19,7 @@ import '../vault/credential_repository.dart';
 import '../vault/credential_type_meta.dart';
 import '../vault/folder_repository.dart';
 import '../vault/tag_repository.dart';
+import '../vault/vault_health.dart';
 import 'core_providers.dart';
 import 'settings_providers.dart';
 import 'share_providers.dart';
@@ -463,6 +464,8 @@ class VaultNotifier extends AsyncNotifier<VaultState> {
             hasPassword: hasPassword,
             searchText: search.hay,
             searchName: search.name,
+            weakPassword: isWeak(loginPasswords(item.type, fields)),
+            passwordPrints: passwordPrints(loginPasswords(item.type, fields)),
           );
         } catch (_) {
           // A single undecryptable credential (corrupt cache row, key mismatch after a

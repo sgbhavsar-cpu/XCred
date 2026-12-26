@@ -161,12 +161,18 @@ class DecryptedCredentialMeta {
   // just a substring pass over cached strings.
   final String searchText;
   final String searchName;
+  // For the dashboard's vault health: whether a login password is weak, and a digest of each one so
+  // reuse can be spotted without keeping the passwords themselves.
+  final bool weakPassword;
+  final Set<String> passwordPrints;
   const DecryptedCredentialMeta({
     required this.name,
     this.subtitle,
     this.hasPassword = true,
     this.searchText = '',
     this.searchName = '',
+    this.weakPassword = false,
+    this.passwordPrints = const {},
   });
 }
 

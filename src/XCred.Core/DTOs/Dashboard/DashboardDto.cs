@@ -8,6 +8,9 @@ public class DashboardDto
     public List<ExpiryAlertDto> ExpiredCredentials { get; set; } = [];
     public List<ExpiryAlertDto> ExpiringCredentials { get; set; } = [];
     public List<RecentActivityDto> RecentActivity { get; set; } = [];
+    /// <summary>Credentials the caller last opened, copied from or changed, newest first. Some may no
+    /// longer be visible to them; the app shows only those it can list.</summary>
+    public List<Guid> RecentCredentialIds { get; set; } = [];
     public OrgSettingsDto OrgSettings { get; set; } = null!;
 }
 

@@ -61,6 +61,17 @@ public class DashboardController(AppDbContext db, IAppSettingService settings) :
             })
             .ToListAsync();
 
+        string[] used = [AuditActions.CredentialViewed, AuditActions.CredentialCopied,
+            AuditActions.CredentialUpdated, AuditActions.CredentialCreated];
+        var recentIds = await db.AuditLogs
+            .Where(a => a.UserId == userId && a.ResourceId != null && used.Contains(a.Action))
+            .GroupBy(a => a.ResourceId!.Value)
+            .Select(g => new { Id = g.Key, Last = g.Max(a => a.Timestamp) })
+            .OrderByDescending(x => x.Last)
+            .Take(20)
+            .Select(x => x.Id)
+            .ToListAsync();
+
         var orgSettings = new OrgSettingsDto
         {
             ClipboardClearSeconds = await settings.GetAsync(AppSettingKeys.ClipboardClearSeconds, 30),
@@ -97,6 +108,7 @@ public class DashboardController(AppDbContext db, IAppSettingService settings) :
                 FolderId = c.FolderId
             }).ToList(),
             RecentActivity = recentActivity,
+            RecentCredentialIds = recentIds,
             OrgSettings = orgSettings
         }));
     }
