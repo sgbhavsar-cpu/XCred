@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ShieldCheck, LayoutDashboard, Key, FolderOpen, Users, Tag, Settings, LogOut, Shield, Share2, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Key, FolderOpen, Users, Tag, Settings, LogOut, Shield, Share2, Menu, X } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { useSessionTimeout } from '@/hooks/useSessionTimeout';
 import api from '@/api/client';
 import toast from 'react-hot-toast';
 import { cn } from '@/lib/utils';
 import { roleLabel } from '@/lib/roles';
+import Logo from '@/components/Logo';
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -52,9 +53,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Mobile top bar — hidden from md: up, where the sidebar is always visible instead */}
       <div className="md:hidden flex items-center justify-between px-4 py-3 bg-slate-900 border-b border-slate-700 shrink-0">
         <div className="flex items-center gap-2.5">
-          <div className="bg-indigo-600 rounded-lg p-1.5">
-            <ShieldCheck className="w-5 h-5 text-white" />
-          </div>
+          <Logo className="w-8 h-8" />
           <span className="text-white font-semibold text-lg tracking-tight">XCred</span>
         </div>
         <button onClick={() => setMobileNavOpen(true)} aria-label="Open menu"
@@ -76,9 +75,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       )}>
         <div className="flex items-center justify-between gap-2.5 px-5 py-5 border-b border-slate-700">
           <div className="flex items-center gap-2.5">
-            <div className="bg-indigo-600 rounded-lg p-1.5">
-              <ShieldCheck className="w-5 h-5 text-white" />
-            </div>
+            <Logo className="w-8 h-8" />
             <span className="text-white font-semibold text-lg tracking-tight">XCred</span>
           </div>
           <button onClick={() => setMobileNavOpen(false)} aria-label="Close menu"

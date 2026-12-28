@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/server_providers.dart';
 import '../../core/session/server_switch.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/widgets/xcred_logo.dart';
 import 'servers_sheet.dart';
 
 /// MOB-SRV-01 — choose which XCred server to connect to (design: high-level-design.md §1.1).
@@ -70,7 +70,7 @@ class _ServerSetupScreenState extends ConsumerState<ServerSetupScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.shield_outlined, size: 56, color: violet),
+                const Center(child: XCredLogo(size: 72)),
                 const SizedBox(height: 16),
                 Text('XCred', style: Theme.of(context).textTheme.headlineMedium),
                 const SizedBox(height: 4),

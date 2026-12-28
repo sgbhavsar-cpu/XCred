@@ -3,12 +3,13 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ShieldCheck, Eye, EyeOff, AlertTriangle } from 'lucide-react';
+import { Eye, EyeOff, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import { deriveKey, generateSalt, generateKeyPair, encryptPrivateKey } from '@/lib/crypto';
 import { passwordStrength } from '@/lib/crypto';
 import { apiErrorMessage } from '@/lib/apiError';
+import Logo from '@/components/Logo';
 
 const schema = z.object({
   username: z.string().min(3, 'Minimum 3 characters').max(100),
@@ -75,9 +76,7 @@ export default function RegisterPage() {
       <div className="w-full max-w-lg">
         <div className="bg-white rounded-2xl shadow-2xl p-8">
           <div className="flex flex-col items-center mb-6">
-            <div className="bg-indigo-600 rounded-2xl p-3 mb-3">
-              <ShieldCheck className="w-8 h-8 text-white" />
-            </div>
+            <Logo className="w-14 h-14 mb-3" />
             <h1 className="text-2xl font-bold text-slate-900">Create Account</h1>
             <p className="text-slate-500 text-sm mt-1">Join XCred — your secure credential vault</p>
           </div>
