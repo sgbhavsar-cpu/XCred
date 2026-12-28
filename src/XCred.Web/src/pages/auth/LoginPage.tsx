@@ -3,12 +3,13 @@ import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Lock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { Lock, Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import { deriveKey, decryptPrivateKey } from '@/lib/crypto';
 import { useAuthStore } from '@/store/authStore';
 import { apiErrorMessage } from '@/lib/apiError';
+import Logo from '@/components/Logo';
 
 const schema = z.object({
   username: z.string().min(1, 'Username is required'),
@@ -57,9 +58,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="bg-white rounded-2xl shadow-2xl p-8">
           <div className="flex flex-col items-center mb-8">
-            <div className="bg-indigo-600 rounded-2xl p-3 mb-4">
-              <ShieldCheck className="w-8 h-8 text-white" />
-            </div>
+            <Logo className="w-14 h-14 mb-4" />
             <h1 className="text-2xl font-bold text-slate-900">XCred Vault</h1>
             <p className="text-slate-500 text-sm mt-1">Sign in to your secure vault</p>
           </div>
