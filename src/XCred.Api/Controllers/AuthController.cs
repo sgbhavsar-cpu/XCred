@@ -227,6 +227,16 @@ public class AuthController(
         var user = await db.Users.FindAsync(userId);
         if (user == null) return NotFound();
 
+        // A new key pair orphans every matrix whose key is not re-wrapped with it (a browser tab still
+        // running an older version of the app would send none), so refuse rather than lose them.
+        var matrices = await db.Matrices.Where(m => m.OwnerId == userId).ToListAsync();
+        var rewrapped = req.ReWrappedMatrices.ToDictionary(m => m.MatrixId, m => m.EncryptedKey);
+        if (req.NewPublicKey != user.PublicKey && matrices.Any(m => !rewrapped.ContainsKey(m.Id)))
+            return Conflict(ApiResponse<string>.Fail("MATRICES_NOT_REWRAPPED",
+                "Your matrices were not included. Reload the page and try again."));
+        foreach (var matrix in matrices)
+            if (rewrapped.TryGetValue(matrix.Id, out var key)) matrix.EncryptedKey = key;
+
         user.PublicKey = req.NewPublicKey;
         user.EncryptedPrivateKey = req.NewEncryptedPrivateKey;
         user.PrivateKeyIv = req.NewPrivateKeyIv;

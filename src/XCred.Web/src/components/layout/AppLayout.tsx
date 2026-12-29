@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Key, FolderOpen, Users, Tag, Settings, LogOut, Shield, Share2, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Key, FolderOpen, Users, Tag, Settings, LogOut, Shield, Share2, Menu, X, Table2 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { useSessionTimeout } from '@/hooks/useSessionTimeout';
 import api from '@/api/client';
@@ -16,6 +16,7 @@ const navItems = [
   { to: '/groups', icon: Users, label: 'Teams' },
   { to: '/tags', icon: Tag, label: 'Tags' },
   { to: '/shares', icon: Share2, label: 'Shared' },
+  { to: '/matrices', icon: Table2, label: 'Matrices' },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {

@@ -124,6 +124,8 @@ export default function CredentialFormPage() {
     const groupId = searchParams.get('groupId');
     const folderIdParam = searchParams.get('folderId');
     const tagId = searchParams.get('tagId');
+    const presetName = searchParams.get('name');
+    if (presetName) setName(presetName);
     if (groupId) setCredentialGroupId(groupId);
     if (folderIdParam) setFolderId(folderIdParam);
     if (tagId) setSelectedTagIds(prev => prev.includes(tagId) ? prev : [...prev, tagId]);
@@ -173,8 +175,15 @@ export default function CredentialFormPage() {
         await api.put(`/credentials/${id}`, { ...body, expectedDataIv: original!.dataIv });
         toast.success('Credential updated.');
       } else {
-        await api.post('/credentials', body);
+        const created = await api.post('/credentials', body);
         toast.success('Credential saved securely.');
+        // Created from a matrix cell: go back and tell it what to put there.
+        const assign = searchParams.get('assign');
+        if (assign) {
+          const query = new URLSearchParams({ assign, credential: created.data.data.id });
+          navigate(`${searchParams.get('returnTo')}?${query}`, { replace: true });
+          return;
+        }
       }
       // Return to wherever the user came from (e.g. the folder/tag/group they clicked
       // "Add Credential" from) rather than always dropping them on the main Credentials list.

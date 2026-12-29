@@ -6,6 +6,8 @@ import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { deriveKey, generateSalt, generateKeyPair, encryptPrivateKey, decryptPrivateKey, decryptKeyWithPrivateKey, encryptKeyWithPublicKey, decrypt } from '@/lib/crypto';
 import { encryptCredentialData } from '@/lib/vault';
+import { restoreMatrices, rewrapMatrixKeys } from '@/lib/matrix';
+import type { EncryptedMatrix } from '@/lib/matrix';
 import { formatDateTime } from '@/lib/utils';
 import { roleLabel } from '@/lib/roles';
 import { parseCsv } from '@/lib/csv';
@@ -251,6 +253,9 @@ interface RestoreResult {
   foldersRestored: number;
   accountKeysRestored?: boolean;
   credentialsReWrapped?: number;
+  credentialIdMap?: Record<string, string>;
+  matricesRestored?: number;
+  matricesFailed?: boolean;
 }
 
 function BackupTab({ privateKey, setPublicKey, setCryptoKeys }: {
@@ -282,9 +287,26 @@ function BackupTab({ privateKey, setPublicKey, setCryptoKeys }: {
 
   // Shared by both restore paths: a plain restore (this backup's own account keys either
   // absent, or already matching this account) just replays credentials/folders/tags as before.
-  const restoreCredentials = async (backup: Record<string, unknown>, extra: Partial<RestoreResult> = {}) => {
+  const restoreCredentials = async (
+    backup: Record<string, unknown>,
+    extra: Partial<RestoreResult> = {},
+    // Passed when the account keys were just replaced, as the store has not re-rendered yet.
+    keys: { privateKey: CryptoKey | null; publicKey: string | null } = useAuthStore.getState(),
+  ) => {
     const res = await api.post('/backup/restore', backup);
-    setRestoreResult({ ...res.data.data, ...extra });
+    const result: RestoreResult = { ...res.data.data, ...extra };
+    // Matrices are restored here because only the browser can re-point their credential ids.
+    const matrices = (backup.matrices ?? []) as EncryptedMatrix[];
+    if (matrices.length > 0) {
+      try {
+        if (!keys.privateKey || !keys.publicKey) throw new Error('Vault is locked.');
+        result.matricesRestored = await restoreMatrices(matrices, result.credentialIdMap ?? {}, keys.privateKey, keys.publicKey);
+      } catch {
+        result.matricesFailed = true;
+        toast.error('Credentials were restored, but the matrices could not be.');
+      }
+    }
+    setRestoreResult(result);
     toast.success('Backup restored successfully.');
   };
 
@@ -322,7 +344,8 @@ function BackupTab({ privateKey, setPublicKey, setCryptoKeys }: {
     setPendingBackup(null);
     setRestoring(true);
     try {
-      await restoreCredentials(backup, { accountKeysRestored: true, credentialsReWrapped: reWrappedCount });
+      await restoreCredentials(backup, { accountKeysRestored: true, credentialsReWrapped: reWrappedCount },
+        { privateKey: backupPrivateKey, publicKey: backup.publicKey });
       setPublicKey(backup.publicKey);
       setCryptoKeys(symmetricKey, backupPrivateKey);
     } catch (err) {
@@ -467,6 +490,8 @@ function BackupTab({ privateKey, setPublicKey, setCryptoKeys }: {
               <span>Skipped (duplicates): <b>{restoreResult.credentialsSkipped}</b></span>
               <span>Folders restored: <b>{restoreResult.foldersRestored}</b></span>
               <span>Tags restored: <b>{restoreResult.tagsRestored}</b></span>
+              {restoreResult.matricesRestored !== undefined && <span>Matrices restored: <b>{restoreResult.matricesRestored}</b></span>}
+              {restoreResult.matricesFailed && <span className="text-red-600">Matrices could not be restored.</span>}
             </div>
             {restoreResult.accountKeysRestored && (
               <p className="text-xs text-emerald-700 mt-3 pt-3 border-t border-emerald-200">
@@ -708,6 +733,8 @@ function ChangeMasterKeyTab({ privateKey, setPublicKey, setCryptoKeys }: {
         })
       );
 
+      const reWrappedMatrices = await rewrapMatrixKeys(privateKey, newPubKey);
+
       setStep('Saving new key material to server…');
       await api.post('/auth/change-master-key', {
         newPublicKey: newPubKey,
@@ -715,6 +742,7 @@ function ChangeMasterKeyTab({ privateKey, setPublicKey, setCryptoKeys }: {
         newPrivateKeyIv: newPrivKeyIv,
         newKeyDerivationSalt: newSalt,
         reEncryptedCredentials: reEncrypted,
+        reWrappedMatrices,
       });
 
       const newPrivKey = await decryptPrivateKey(newSymmetricKey, newEncPrivKey, newPrivKeyIv);

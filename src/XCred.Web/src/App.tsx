@@ -17,6 +17,8 @@ import GroupsPage from '@/pages/groups/GroupsPage';
 import CredentialGroupDetailPage from '@/pages/credential-groups/CredentialGroupDetailPage';
 import SettingsPage from '@/pages/settings/SettingsPage';
 import AdminPage from '@/pages/admin/AdminPage';
+import MatricesPage from '@/pages/matrices/MatricesPage';
+import MatrixPage from '@/pages/matrices/MatrixPage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { accessToken, privateKey } = useAuthStore();
@@ -58,6 +60,10 @@ export default function App() {
         <Route path="/credential-groups/:id" element={<RequireAuth><CredentialGroupDetailPage /></RequireAuth>} />
         <Route path="/groups" element={<RequireAuth><GroupsPage /></RequireAuth>} />
         <Route path="/tags" element={<RequireAuth><TagsPage /></RequireAuth>} />
+
+        {/* Matrices */}
+        <Route path="/matrices" element={<RequireAuth><MatricesPage /></RequireAuth>} />
+        <Route path="/matrices/:id" element={<RequireAuth><MatrixPage /></RequireAuth>} />
 
         {/* Settings */}
         <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
