@@ -6,13 +6,17 @@ import {
 } from '@/lib/crypto';
 import { isExpired } from '@/lib/utils';
 
-export interface MatrixRow { id: string; label: string }
+export interface MatrixRow { id: string; label: string; groupId?: string }
+export interface MatrixRowGroup { id: string; label: string }
 export interface MatrixColumnGroup { id: string; label: string }
 export interface MatrixColumn { id: string; label: string; groupId?: string }
 export interface MatrixCell { credentialIds?: string[]; na?: boolean }
 
 export interface MatrixData {
   name: string;
+  /** Absent in matrices saved before row groups. */
+  rowGroups?: MatrixRowGroup[];
+  /** Rows of one group are always next to each other. */
   rows: MatrixRow[];
   columnGroups: MatrixColumnGroup[];
   /** Columns of one group are always next to each other. */
@@ -31,7 +35,7 @@ const newId = () => crypto.randomUUID();
 export const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
 
 export const emptyMatrix = (name: string): MatrixData =>
-  ({ name, rows: [], columnGroups: [], columns: [], cells: {} });
+  ({ name, rowGroups: [], rows: [], columnGroups: [], columns: [], cells: {} });
 
 /** Same rows and columns under a new name, with nothing assigned. */
 export const copyLayout = (data: MatrixData, name: string): MatrixData =>
@@ -49,9 +53,33 @@ export function parseLabels(text: string): string[] {
 
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export function addRows(data: MatrixData, labels: string[]): MatrixData {
-  const added = labels.filter(l => !data.rows.some(r => sameLabel(r.label, l)));
-  return { ...data, rows: [...data.rows, ...added.map(label => ({ id: newId(), label }))] };
+/** Adds rows at the end, or at the end of `groupId`. Names need only be unique within a group. */
+export function addRows(data: MatrixData, labels: string[], groupId?: string): MatrixData {
+  const added = labels
+    .filter(l => !data.rows.some(r => r.groupId === groupId && sameLabel(r.label, l)))
+    .map(label => ({ id: newId(), label, ...(groupId ? { groupId } : {}) }));
+  return { ...data, rows: insertInGroup(data.rows, added, groupId) };
+}
+
+function insertInGroup<T extends { groupId?: string }>(items: T[], added: T[], groupId?: string): T[] {
+  const next = [...items];
+  const last = groupId ? next.map(i => i.groupId).lastIndexOf(groupId) : -1;
+  next.splice(last < 0 ? next.length : last + 1, 0, ...added);
+  return next;
+}
+
+export function hasRowGroup(data: MatrixData, label: string, exceptId?: string): boolean {
+  return (data.rowGroups ?? []).some(g => g.id !== exceptId && sameLabel(g.label, label));
+}
+
+/** Like a column group, a row group is created with its rows and removed with the last one. */
+export function addRowGroup(data: MatrixData, label: string, rowLabels: string[]): MatrixData {
+  const id = newId();
+  return addRows({ ...data, rowGroups: [...(data.rowGroups ?? []), { id, label }] }, rowLabels, id);
+}
+
+export function duplicateRowGroup(data: MatrixData, groupId: string, label: string): MatrixData {
+  return addRowGroup(data, label, data.rows.filter(r => r.groupId === groupId).map(r => r.label));
 }
 
 /** Adds columns at the end, or at the end of `groupId`. Names need only be unique within a group. */
@@ -59,10 +87,7 @@ export function addColumns(data: MatrixData, labels: string[], groupId?: string)
   const added = labels
     .filter(l => !data.columns.some(c => c.groupId === groupId && sameLabel(c.label, l)))
     .map(label => ({ id: newId(), label, ...(groupId ? { groupId } : {}) }));
-  const columns = [...data.columns];
-  const last = groupId ? columns.map(c => c.groupId).lastIndexOf(groupId) : -1;
-  columns.splice(last < 0 ? columns.length : last + 1, 0, ...added);
-  return { ...data, columns };
+  return { ...data, columns: insertInGroup(data.columns, added, groupId) };
 }
 
 export function hasGroup(data: MatrixData, label: string, exceptId?: string): boolean {
@@ -87,7 +112,8 @@ function prune(data: MatrixData): MatrixData {
     return rows.has(rowId) && columns.has(columnId);
   }));
   const columnGroups = data.columnGroups.filter(g => data.columns.some(c => c.groupId === g.id));
-  return { ...data, columnGroups, cells };
+  const rowGroups = (data.rowGroups ?? []).filter(g => data.rows.some(r => r.groupId === g.id));
+  return { ...data, rowGroups, columnGroups, cells };
 }
 
 export const removeRow = (data: MatrixData, id: string) =>
@@ -99,6 +125,10 @@ export const removeGroup = (data: MatrixData, id: string) =>
 
 export const renameRow = (data: MatrixData, id: string, label: string): MatrixData =>
   ({ ...data, rows: data.rows.map(r => r.id === id ? { ...r, label } : r) });
+export const removeRowGroup = (data: MatrixData, id: string) =>
+  prune({ ...data, rows: data.rows.filter(r => r.groupId !== id) });
+export const renameRowGroup = (data: MatrixData, id: string, label: string): MatrixData =>
+  ({ ...data, rowGroups: (data.rowGroups ?? []).map(g => g.id === id ? { ...g, label } : g) });
 export const renameColumn = (data: MatrixData, id: string, label: string): MatrixData =>
   ({ ...data, columns: data.columns.map(c => c.id === id ? { ...c, label } : c) });
 export const renameGroup = (data: MatrixData, id: string, label: string): MatrixData =>
@@ -111,41 +141,52 @@ function swap<T>(list: T[], i: number, j: number): T[] {
   return next;
 }
 
-export function moveRow(data: MatrixData, id: string, step: -1 | 1): MatrixData {
-  const i = data.rows.findIndex(r => r.id === id);
-  return { ...data, rows: swap(data.rows, i, i + step) };
-}
+interface Segment<T, G> { group?: G; items: T[] }
 
-/** Runs of neighbouring columns: one per group, and one per ungrouped column. */
-export function columnSegments(data: MatrixData): Array<{ group?: MatrixColumnGroup; columns: MatrixColumn[] }> {
-  const segments: Array<{ group?: MatrixColumnGroup; columns: MatrixColumn[] }> = [];
-  for (const column of data.columns) {
+/** Runs of neighbouring items: one per group, and one per ungrouped item. */
+function segmentsOf<T extends { groupId?: string }, G extends { id: string }>(items: T[], groups: G[]): Segment<T, G>[] {
+  const segments: Segment<T, G>[] = [];
+  for (const item of items) {
     const last = segments[segments.length - 1];
-    if (column.groupId && last?.group?.id === column.groupId) last.columns.push(column);
-    else segments.push({ group: data.columnGroups.find(g => g.id === column.groupId), columns: [column] });
+    if (item.groupId && last?.group?.id === item.groupId) last.items.push(item);
+    else segments.push({ group: groups.find(g => g.id === item.groupId), items: [item] });
   }
   return segments;
 }
 
-/** Moves a column within its group; an ungrouped column moves past whole groups. */
-export function moveColumn(data: MatrixData, id: string, step: -1 | 1): MatrixData {
-  const column = data.columns.find(c => c.id === id);
-  if (!column) return data;
-  const segments = columnSegments(data);
-  const s = segments.findIndex(seg => seg.columns.some(c => c.id === id));
-  if (column.groupId) {
-    const i = segments[s].columns.findIndex(c => c.id === id);
-    segments[s] = { ...segments[s], columns: swap(segments[s].columns, i, i + step) };
-    return { ...data, columns: segments.flatMap(seg => seg.columns) };
-  }
-  return { ...data, columns: swap(segments, s, s + step).flatMap(seg => seg.columns) };
+/** Moves an item within its group; an ungrouped item moves past whole groups. */
+function moveItem<T extends { id: string; groupId?: string }, G extends { id: string }>(
+  items: T[], groups: G[], id: string, step: -1 | 1,
+): T[] {
+  const item = items.find(i => i.id === id);
+  if (!item) return items;
+  const segments = segmentsOf(items, groups);
+  const s = segments.findIndex(seg => seg.items.some(i => i.id === id));
+  if (!item.groupId) return swap(segments, s, s + step).flatMap(seg => seg.items);
+  const i = segments[s].items.findIndex(x => x.id === id);
+  segments[s] = { ...segments[s], items: swap(segments[s].items, i, i + step) };
+  return segments.flatMap(seg => seg.items);
 }
 
-export function moveGroup(data: MatrixData, id: string, step: -1 | 1): MatrixData {
-  const segments = columnSegments(data);
+function moveWholeGroup<T extends { groupId?: string }, G extends { id: string }>(
+  items: T[], groups: G[], id: string, step: -1 | 1,
+): T[] {
+  const segments = segmentsOf(items, groups);
   const s = segments.findIndex(seg => seg.group?.id === id);
-  return { ...data, columns: swap(segments, s, s + step).flatMap(seg => seg.columns) };
+  return swap(segments, s, s + step).flatMap(seg => seg.items);
 }
+
+export const rowSegments = (data: MatrixData) => segmentsOf(data.rows, data.rowGroups ?? []);
+export const columnSegments = (data: MatrixData) => segmentsOf(data.columns, data.columnGroups);
+
+export const moveRow = (data: MatrixData, id: string, step: -1 | 1): MatrixData =>
+  ({ ...data, rows: moveItem(data.rows, data.rowGroups ?? [], id, step) });
+export const moveRowGroup = (data: MatrixData, id: string, step: -1 | 1): MatrixData =>
+  ({ ...data, rows: moveWholeGroup(data.rows, data.rowGroups ?? [], id, step) });
+export const moveColumn = (data: MatrixData, id: string, step: -1 | 1): MatrixData =>
+  ({ ...data, columns: moveItem(data.columns, data.columnGroups, id, step) });
+export const moveGroup = (data: MatrixData, id: string, step: -1 | 1): MatrixData =>
+  ({ ...data, columns: moveWholeGroup(data.columns, data.columnGroups, id, step) });
 
 function setCell(data: MatrixData, key: string, cell: MatrixCell | null): MatrixData {
   const cells = { ...data.cells };
@@ -188,10 +229,16 @@ export function cellState(cell: MatrixCell | undefined, facts: (id: string) => C
 }
 
 /** Filled counts every assigned cell the viewer can actually see; N/A cells are not expected. */
-export function progress(data: MatrixData, facts: (id: string) => CredentialFacts | undefined) {
+export function progress(
+  data: MatrixData,
+  facts: (id: string) => CredentialFacts | undefined,
+  // Narrow to part of the matrix, for a row group's per-column summary.
+  rows: MatrixRow[] = data.rows,
+  columns: MatrixColumn[] = data.columns,
+) {
   let filled = 0, total = 0;
-  for (const row of data.rows) {
-    for (const column of data.columns) {
+  for (const row of rows) {
+    for (const column of columns) {
       const state = cellState(data.cells[cellKey(row.id, column.id)], facts);
       if (state === 'na') continue;
       total++;

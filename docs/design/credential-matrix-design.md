@@ -21,6 +21,14 @@ Columns can have an optional second header level, a **column group** (Bank1, Ban
 hold all banks side by side, and a matrix such as Servers can use columns with no group. A user
 creates as many matrices as needed.
 
+## Row groups
+
+Rows can have one level of grouping (for example Production and Testing servers), shown as a
+tree: a group line that folds its rows away. The line shows `filled/expected` per column, so gaps
+stay visible while folded. Groups can be added, duplicated, renamed, moved and deleted like column
+groups. Which groups are folded is remembered in the browser. Stored as `rowGroups`, with
+`groupId` on a row; matrices saved without them still open.
+
 ## Cells
 
 Credentials are assigned to cells by hand. There are no matching rules.

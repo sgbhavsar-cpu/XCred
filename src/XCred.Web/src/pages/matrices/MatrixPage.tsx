@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, Plus, TriangleAlert, HelpCircle } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Plus, TriangleAlert, HelpCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
@@ -33,6 +33,14 @@ export default function MatrixPage() {
   const [dialog, setDialog] = useState<TextDialogSpec | null>(null);
   const [openCell, setOpenCell] = useState<{ rowId: string; columnId: string } | null>(null);
   const [missingOnly, setMissingOnly] = useState(false);
+  // Which row groups are folded is a view preference, kept in this browser (ids only, no names).
+  const collapsedKey = `xcred.matrix.collapsed.${id}`;
+  const [collapsed, setCollapsed] = useState<string[]>(() => JSON.parse(localStorage.getItem(collapsedKey) ?? '[]'));
+  const toggleGroup = (groupId: string) => setCollapsed(prev => {
+    const next = prev.includes(groupId) ? prev.filter(g => g !== groupId) : [...prev, groupId];
+    localStorage.setItem(collapsedKey, JSON.stringify(next));
+    return next;
+  });
   // What is being edited, ahead of React state so that quick successive edits build on each other.
   const current = useRef<Matrix | null>(null);
   // Saves run one at a time: each must name the version the previous one produced.
@@ -96,6 +104,8 @@ export default function MatrixPage() {
 
   const { filled, total } = mx.progress(data, facts);
   const segments = mx.columnSegments(data);
+  const rowSegments = mx.rowSegments(data);
+  const rowGroups = data.rowGroups ?? [];
   const grouped = segments.some(s => s.group);
   const visibleRows = missingOnly
     ? data.rows.filter(r => data.columns.some(c => stateOf(r.id, c.id) === 'missing'))
@@ -104,7 +114,8 @@ export default function MatrixPage() {
   const cellRow = data.rows.find(r => r.id === openCell?.rowId);
   const cellColumn = data.columns.find(c => c.id === openCell?.columnId);
   const cellGroup = data.columnGroups.find(g => g.id === cellColumn?.groupId);
-  const cellTitle = [cellRow?.label, cellGroup?.label, cellColumn?.label].filter(Boolean).join(' / ');
+  const cellRowGroup = rowGroups.find(g => g.id === cellRow?.groupId);
+  const cellTitle = [cellRowGroup?.label, cellRow?.label, cellGroup?.label, cellColumn?.label].filter(Boolean).join(' / ');
   const openKey = openCell ? mx.cellKey(openCell.rowId, openCell.columnId) : '';
 
   /* ─── Dialogs ───────────────────────────────────────────────────────── */
@@ -115,6 +126,32 @@ export default function MatrixPage() {
     title: 'Add rows', submitLabel: 'Add',
     fields: [{ label: 'Names, one per line', multiline: true, placeholder: 'e.g. family members or servers' }],
     onSubmit: ([text]) => update(d => mx.addRows(d, mx.parseLabels(text))),
+  });
+
+  const askRowsInGroup = (groupId: string) => setDialog({
+    title: 'Add rows to group', submitLabel: 'Add',
+    fields: [{ label: 'Names, one per line', multiline: true }],
+    onSubmit: ([text]) => update(d => mx.addRows(d, mx.parseLabels(text), groupId)),
+  });
+
+  const askRowGroup = () => setDialog({
+    title: 'Add row group', submitLabel: 'Add',
+    fields: [
+      { label: 'Group name', placeholder: 'e.g. Production servers' },
+      { label: 'Its rows, one per line', multiline: true, placeholder: 'server-01\nserver-02' },
+    ],
+    onSubmit: ([name, text]) => {
+      if (mx.hasRowGroup(current.current!.data, name)) return 'A group with this name already exists.';
+      update(d => mx.addRowGroup(d, name, mx.parseLabels(text)));
+    },
+  });
+
+  const askDuplicateRowGroup = (groupId: string) => setDialog({
+    title: 'Duplicate row group', submitLabel: 'Duplicate', fields: [{ label: 'New group name' }],
+    onSubmit: ([name]) => {
+      if (mx.hasRowGroup(current.current!.data, name)) return 'A group with this name already exists.';
+      update(d => mx.duplicateRowGroup(d, groupId, name));
+    },
   });
 
   const askColumns = (groupId?: string) => setDialog({
@@ -172,6 +209,39 @@ export default function MatrixPage() {
     </th>
   );
 
+  const bodyRow = (row: mx.MatrixRow, rowGroup?: mx.MatrixRowGroup) => (
+    <tr key={row.id} data-testid="matrix-row">
+      <th className={cn('sticky left-0 z-10 bg-white border-b border-r border-slate-200 pr-3 py-1.5 text-left font-medium text-slate-700',
+        rowGroup ? 'pl-8' : 'pl-3')}>
+        <span className="flex items-center justify-between gap-2">
+          <span className="truncate max-w-56">{row.label}</span>
+          <HeaderMenu label={row.label} items={[
+            { label: 'Rename', onClick: () => ask('Rename row', 'Row name', row.label, v => update(d => mx.renameRow(d, row.id, v))) },
+            { label: 'Move up', onClick: () => update(d => mx.moveRow(d, row.id, -1)) },
+            { label: 'Move down', onClick: () => update(d => mx.moveRow(d, row.id, 1)) },
+            { label: 'Delete row', danger: true, onClick: () => removeWithCheck(`row "${row.label}"`, d => mx.removeRow(d, row.id)) },
+          ]} />
+        </span>
+      </th>
+      {data.columns.map(column => {
+        const state = stateOf(row.id, column.id);
+        const group = data.columnGroups.find(g => g.id === column.groupId);
+        const count = data.cells[mx.cellKey(row.id, column.id)]?.credentialIds?.length ?? 0;
+        const label = [rowGroup?.label, row.label, group?.label, column.label].filter(Boolean).join(' / ');
+        return (
+          <td key={column.id} className="border-b border-r border-slate-200 p-0">
+            <button type="button" data-state={state} onClick={() => setOpenCell({ rowId: row.id, columnId: column.id })}
+              aria-label={`${label}: ${STATES[state].label}`} title={STATES[state].label}
+              className={cn('w-full h-10 flex items-center justify-center gap-0.5', STATES[state].className)}>
+              {STATES[state].mark}
+              {count > 1 && <span className="text-xs">{count}</span>}
+            </button>
+          </td>
+        );
+      })}
+    </tr>
+  );
+
   const button = 'flex items-center gap-1.5 border border-slate-300 bg-white text-slate-700 px-3 py-1.5 rounded-lg text-sm hover:bg-slate-50';
 
   return (
@@ -189,6 +259,7 @@ export default function MatrixPage() {
             <input type="checkbox" checked={missingOnly} onChange={e => setMissingOnly(e.target.checked)} /> Show missing only
           </label>
           <button onClick={askRows} className={button}><Plus className="w-4 h-4" /> Rows</button>
+          <button onClick={askRowGroup} className={button}><Plus className="w-4 h-4" /> Row group</button>
           <button onClick={() => askColumns()} className={button}><Plus className="w-4 h-4" /> Columns</button>
           <button onClick={askGroup} className={button}><Plus className="w-4 h-4" /> Column group</button>
         </div>
@@ -207,9 +278,9 @@ export default function MatrixPage() {
                 <th rowSpan={grouped ? 2 : 1}
                   className="sticky left-0 top-0 z-20 bg-slate-50 border-b border-r border-slate-200 min-w-40" />
                 {segments.map(segment => !segment.group
-                  ? columnHeader(segment.columns[0], grouped ? 2 : 1, 'top-0')
+                  ? columnHeader(segment.items[0], grouped ? 2 : 1, 'top-0')
                   : (
-                    <th key={segment.group.id} colSpan={segment.columns.length} data-testid="matrix-group"
+                    <th key={segment.group.id} colSpan={segment.items.length} data-testid="matrix-group"
                       className="sticky top-0 z-10 h-9 bg-slate-100 border-b border-r border-slate-200 px-2 font-semibold text-slate-700">
                       <span className="flex items-center justify-center gap-1">
                         {segment.group.label}
@@ -228,40 +299,54 @@ export default function MatrixPage() {
                     </th>
                   ))}
               </tr>
-              {grouped && <tr>{segments.filter(s => s.group).flatMap(s => s.columns).map(c => columnHeader(c, 1, 'top-9'))}</tr>}
+              {grouped && <tr>{segments.filter(s => s.group).flatMap(s => s.items).map(c => columnHeader(c, 1, 'top-9'))}</tr>}
             </thead>
             <tbody>
-              {visibleRows.map(row => (
-                <tr key={row.id} data-testid="matrix-row">
-                  <th className="sticky left-0 z-10 bg-white border-b border-r border-slate-200 px-3 py-1.5 text-left font-medium text-slate-700">
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="truncate max-w-56">{row.label}</span>
-                      <HeaderMenu label={row.label} items={[
-                        { label: 'Rename', onClick: () => ask('Rename row', 'Row name', row.label, v => update(d => mx.renameRow(d, row.id, v))) },
-                        { label: 'Move up', onClick: () => update(d => mx.moveRow(d, row.id, -1)) },
-                        { label: 'Move down', onClick: () => update(d => mx.moveRow(d, row.id, 1)) },
-                        { label: 'Delete row', danger: true, onClick: () => removeWithCheck(`row "${row.label}"`, d => mx.removeRow(d, row.id)) },
-                      ]} />
-                    </span>
-                  </th>
-                  {data.columns.map(column => {
-                    const state = stateOf(row.id, column.id);
-                    const group = data.columnGroups.find(g => g.id === column.groupId);
-                    const count = data.cells[mx.cellKey(row.id, column.id)]?.credentialIds?.length ?? 0;
-                    const label = [row.label, group?.label, column.label].filter(Boolean).join(' / ');
-                    return (
-                      <td key={column.id} className="border-b border-r border-slate-200 p-0">
-                        <button type="button" data-state={state} onClick={() => setOpenCell({ rowId: row.id, columnId: column.id })}
-                          aria-label={`${label}: ${STATES[state].label}`} title={STATES[state].label}
-                          className={cn('w-full h-10 flex items-center justify-center gap-0.5', STATES[state].className)}>
-                          {STATES[state].mark}
-                          {count > 1 && <span className="text-xs">{count}</span>}
-                        </button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {rowSegments.map(segment => {
+                const group = segment.group;
+                const rows = segment.items.filter(r => visibleRows.includes(r));
+                if (!group) return rows.map(r => bodyRow(r));
+                if (rows.length === 0) return null;
+                const open = !collapsed.includes(group.id);
+                return (
+                  <Fragment key={group.id}>
+                    <tr data-testid="matrix-row-group">
+                      <th className="sticky left-0 z-10 bg-slate-100 border-b border-r border-slate-200 px-2 py-1.5 text-left font-semibold text-slate-700">
+                        <span className="flex items-center justify-between gap-2">
+                          <button type="button" onClick={() => toggleGroup(group.id)} aria-expanded={open}
+                            className="flex items-center gap-1 min-w-0">
+                            {open ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
+                            <span className="truncate max-w-48">{group.label}</span>
+                            <span className="text-xs font-normal text-slate-400">({segment.items.length})</span>
+                          </button>
+                          <HeaderMenu label={group.label} items={[
+                            { label: 'Add rows', onClick: () => askRowsInGroup(group.id) },
+                            { label: 'Duplicate group', onClick: () => askDuplicateRowGroup(group.id) },
+                            { label: 'Rename', onClick: () => ask('Rename group', 'Group name', group.label, v => {
+                              if (mx.hasRowGroup(data, v, group.id)) return 'A group with this name already exists.';
+                              update(d => mx.renameRowGroup(d, group.id, v));
+                            }) },
+                            { label: 'Move up', onClick: () => update(d => mx.moveRowGroup(d, group.id, -1)) },
+                            { label: 'Move down', onClick: () => update(d => mx.moveRowGroup(d, group.id, 1)) },
+                            { label: 'Delete group', danger: true, onClick: () => removeWithCheck(`group "${group.label}"`, d => mx.removeRowGroup(d, group.id)) },
+                          ]} />
+                        </span>
+                      </th>
+                      {data.columns.map(column => {
+                        const sum = mx.progress(data, facts, segment.items, [column]);
+                        return (
+                          <td key={column.id} data-testid="group-summary"
+                            className={cn('bg-slate-100 border-b border-r border-slate-200 text-center text-xs',
+                              sum.filled < sum.total ? 'text-slate-500' : 'text-emerald-600')}>
+                            {sum.total ? `${sum.filled}/${sum.total}` : 'N/A'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    {open && rows.map(r => bodyRow(r, group))}
+                  </Fragment>
+                );
+              })}
               {visibleRows.length === 0 && (
                 <tr><td colSpan={data.columns.length + 1} className="px-3 py-4 text-slate-500">
                   {data.rows.length === 0 ? 'Add rows to start filling this matrix.' : 'Nothing is missing.'}
@@ -283,7 +368,7 @@ export default function MatrixPage() {
             else toast.error('There is no password to copy.');
           }}
           onCreate={() => {
-            const name = [cellColumn.label, cellGroup?.label, cellRow.label].filter(Boolean).join(' - ');
+            const name = [cellColumn.label, cellGroup?.label, cellRow.label, cellRowGroup?.label].filter(Boolean).join(' - ');
             const query = new URLSearchParams({ returnTo: `/matrices/${id}`, assign: openKey, name });
             navigate(`/credentials/new?${query}`);
           }} />

@@ -98,6 +98,43 @@ test('matrix: grouped columns, assignment, states, duplication, and it survives 
   await expect(page.getByTestId('matrix-progress')).toHaveText('0 of 5 filled');
 });
 
+test('matrix row groups fold like a tree and summarise what is inside', async ({ page, request }) => {
+  await registerAndLoginFreshUser(page, request, 'mxr');
+  await newLogin(page, 'Root login', 'S3cret!rootAa');
+  await newMatrix(page, 'Servers');
+  await page.getByRole('button', { name: 'Columns' }).click();
+  await fillDialog(page, 'Add', 'Admin password\nSNMP');
+  await page.getByRole('button', { name: 'Row group' }).click();
+  await fillDialog(page, 'Add', 'Production', 'web-01\ndb-01');
+  await menu(page, 'Production', 'Duplicate group');
+  await fillDialog(page, 'Duplicate', 'Testing');
+  await page.getByRole('button', { name: 'Rows', exact: true }).click();
+  await fillDialog(page, 'Add', 'standalone');
+  await expect(page.getByTestId('matrix-row-group')).toHaveCount(2);
+  await expect(page.getByTestId('matrix-row')).toHaveCount(5);
+
+  await cell(page, 'Production / web-01 / Admin password').click();
+  await dialog(page).getByTestId('assignable-credential').filter({ hasText: 'Root login' }).click();
+  const production = page.getByTestId('matrix-row-group').filter({ hasText: 'Production' });
+  await expect(production.getByTestId('group-summary')).toHaveText(['1/2', '0/2']);
+
+  await production.getByRole('button', { name: /^Production/ }).click();
+  await expect(page.getByTestId('matrix-row')).toHaveCount(3);
+  await expect(production.getByTestId('group-summary')).toHaveText(['1/2', '0/2']);
+
+  // Folded state is remembered when the matrix is opened again.
+  await openMatrices(page);
+  await page.getByRole('link', { name: /^Servers/ }).click();
+  await expect(page.getByTestId('matrix-row')).toHaveCount(3);
+  await production.getByRole('button', { name: /^Production/ }).click();
+  await expect(cell(page, 'Production / web-01 / Admin password')).toHaveAttribute('data-state', 'filled');
+
+  page.once('dialog', d => d.accept());
+  await menu(page, 'Production', 'Delete group');
+  await expect(page.getByTestId('matrix-row-group')).toHaveCount(1);
+  await expect(page.getByTestId('matrix-row')).toHaveCount(3);
+});
+
 test('matrix API: private to its owner, rejects a stale save and a key change that drops matrices', async ({ request }) => {
   const owner = await apiUser(request, 'mxo');
   const other = await apiUser(request, 'mxx', 'Admin');
