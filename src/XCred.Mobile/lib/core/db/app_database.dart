@@ -51,6 +51,7 @@ class CachedCredentialsTable extends Table {
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get attachmentsJson => text().withDefault(const Constant('[]'))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -70,6 +71,20 @@ class CachedCredentialGroupsTable extends Table {
 
   @override
   Set<Column> get primaryKey => {id};
+}
+
+/// Every other server read, kept as the raw response so each screen works offline: folders,
+/// tags, teams, shares, attachment contents and so on (core/api/offline_interceptors.dart).
+/// Keys start with the user's id, apart from the `_`-prefixed bookkeeping rows.
+class CachedResponsesTable extends Table {
+  @override
+  String get tableName => 'cached_responses';
+
+  TextColumn get key => text()();
+  TextColumn get body => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
 }
 
 /// Sprint 1.7 (MOB-SYNC-02) offline write queue — high-level-design.md §2's local data
@@ -99,13 +114,14 @@ class PendingMutationsTable extends Table {
   CachedCredentialsTable,
   CachedCredentialGroupsTable,
   PendingMutationsTable,
+  CachedResponsesTable,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -127,6 +143,12 @@ class AppDatabase extends _$AppDatabase {
           if (from >= 2 && from < 5) {
             await m.addColumn(cachedCredentialGroupsTable, cachedCredentialGroupsTable.isPrivate);
           }
+          if (from >= 2 && from < 6) {
+            await m.addColumn(cachedCredentialsTable, cachedCredentialsTable.attachmentsJson);
+          }
+          if (from < 6) {
+            await m.createTable(cachedResponsesTable);
+          }
         },
       );
 
@@ -146,6 +168,52 @@ class AppDatabase extends _$AppDatabase {
     return (delete(serverConfigTable)..where((t) => t.id.equals(1))).go();
   }
 
+  Future<String?> getCachedResponse(String key) async {
+    final row = await (select(cachedResponsesTable)..where((t) => t.key.equals(key)))
+        .getSingleOrNull();
+    return row?.body;
+  }
+
+  Future<bool> hasCachedResponse(String key) async {
+    final count = cachedResponsesTable.key.count();
+    final query = selectOnly(cachedResponsesTable)
+      ..addColumns([count])
+      ..where(cachedResponsesTable.key.equals(key));
+    return (await query.map((r) => r.read(count)!).getSingle()) > 0;
+  }
+
+  Future<void> putCachedResponse(String key, String body) {
+    return into(cachedResponsesTable).insertOnConflictUpdate(
+      CachedResponsesTableCompanion.insert(key: key, body: body),
+    );
+  }
+
+  Future<void> deleteCachedResponse(String key) {
+    return (delete(cachedResponsesTable)..where((t) => t.key.equals(key))).go();
+  }
+
+  /// Keys only: attachment bodies are too big to load just to tidy up.
+  Future<List<String>> getCachedResponseKeys() {
+    final query = selectOnly(cachedResponsesTable)..addColumns([cachedResponsesTable.key]);
+    return query.map((r) => r.read(cachedResponsesTable.key)!).get();
+  }
+
+  /// Everything downloaded for offline use. Unsent offline edits stay.
+  Future<void> clearOfflineCopy() async {
+    await transaction(() async {
+      await delete(cachedCredentialsTable).go();
+      await delete(cachedCredentialGroupsTable).go();
+      await delete(cachedResponsesTable).go();
+    });
+  }
+
+  /// Call on sign-in: a different user must not inherit the previous one's copy or queued edits.
+  Future<void> claimOfflineCopy(String userId) async {
+    final owner = await getCachedResponse('_owner');
+    if (owner != null && owner != userId) await clearServerBoundData();
+    await putCachedResponse('_owner', userId);
+  }
+
   /// Drops everything cached from the current server — credentials, groups and edits queued
   /// offline. Called when the active server changes (core/session/server_switch.dart): none of
   /// these rows record which server they came from.
@@ -154,6 +222,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(cachedCredentialsTable).go();
       await delete(cachedCredentialGroupsTable).go();
       await delete(pendingMutationsTable).go();
+      await delete(cachedResponsesTable).go();
     });
   }
 
@@ -275,6 +344,9 @@ class AppDatabase extends _$AppDatabase {
         tags: (jsonDecode(r.tagsJson) as List<dynamic>)
             .map((t) => TagRef.fromJson(t as Map<String, dynamic>))
             .toList(),
+        attachments: (jsonDecode(r.attachmentsJson) as List<dynamic>)
+            .map((a) => AttachmentMeta.fromJson(a as Map<String, dynamic>))
+            .toList(),
       );
 
   CachedCredentialsTableCompanion _credentialToCompanion(CredentialListItem c) =>
@@ -297,6 +369,7 @@ class AppDatabase extends _$AppDatabase {
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
         tagsJson: Value(jsonEncode(c.tags.map((t) => t.toJson()).toList())),
+        attachmentsJson: Value(jsonEncode(c.attachments.map((a) => a.toJson()).toList())),
       );
 }
 

@@ -10,6 +10,7 @@ import '../../core/auth/roles.dart';
 import '../../core/crypto/crypto_service.dart';
 import '../../core/models/settings_models.dart';
 import '../../core/providers/core_providers.dart';
+import '../../core/providers/offline_providers.dart';
 import '../../core/providers/saved_login_providers.dart';
 import '../../core/providers/server_providers.dart';
 import '../../core/providers/settings_providers.dart';
@@ -522,6 +523,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ],
                           const SizedBox(height: 24),
+                          _sectionHeader(context, 'OFFLINE DATA'),
+                          Card(child: _OfflineDataTile(quickUnlock: _biometricEnabled)),
+                          const SizedBox(height: 24),
                           _sectionHeader(context, 'SECURITY'),
                           Card(
                             child: Column(
@@ -712,5 +716,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ?.copyWith(letterSpacing: 0.5, color: Theme.of(context).hintColor),
       ),
     );
+  }
+}
+
+/// Says whether everything on this account has been downloaded, and downloads it on demand.
+class _OfflineDataTile extends ConsumerWidget {
+  const _OfflineDataTile({required this.quickUnlock});
+  final bool quickUnlock;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sync = ref.watch(offlineSyncProvider);
+    final s = sync.summary;
+    final lines = <String>[
+      if (sync.running) 'Downloading…',
+      if (sync.unreachable) 'Could not reach the server just now.',
+      if (s == null && !sync.running) 'Nothing downloaded yet.',
+      if (s != null) ...[
+        '${s.complete ? 'Everything' : 'Not everything'} was downloaded on '
+            '${_when(s.at)}.',
+        '${s.credentials} credentials, ${s.files} of ${s.filesTotal} attachments.',
+        if (!s.complete) 'Missing: ${s.missing.join(', ')}.',
+      ],
+      if (!quickUnlock) 'Turn on Quick Unlock below to open XCred without a connection.',
+    ];
+    return ListTile(
+      leading: Icon(s != null && s.complete && quickUnlock
+          ? Icons.offline_pin_outlined
+          : Icons.cloud_download_outlined),
+      title: const Text('Available offline'),
+      subtitle: Text(lines.join('\n')),
+      trailing: sync.running
+          ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
+          : TextButton(
+              onPressed: () => ref.read(offlineSyncProvider.notifier).run(),
+              child: const Text('Download now'),
+            ),
+    );
+  }
+
+  static String _when(DateTime at) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}:${two(at.minute)}';
   }
 }

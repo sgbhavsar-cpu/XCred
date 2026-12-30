@@ -472,6 +472,18 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _attachmentsJsonMeta = const VerificationMeta(
+    'attachmentsJson',
+  );
+  @override
+  late final GeneratedColumn<String> attachmentsJson = GeneratedColumn<String>(
+    'attachments_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -492,6 +504,7 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
     createdAt,
     updatedAt,
     tagsJson,
+    attachmentsJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -643,6 +656,15 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
         tagsJson.isAcceptableOrUnknown(data['tags_json']!, _tagsJsonMeta),
       );
     }
+    if (data.containsKey('attachments_json')) {
+      context.handle(
+        _attachmentsJsonMeta,
+        attachmentsJson.isAcceptableOrUnknown(
+          data['attachments_json']!,
+          _attachmentsJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -727,6 +749,10 @@ class $CachedCredentialsTableTable extends CachedCredentialsTable
         DriftSqlType.string,
         data['${effectivePrefix}tags_json'],
       )!,
+      attachmentsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}attachments_json'],
+      )!,
     );
   }
 
@@ -756,6 +782,7 @@ class CachedCredentialsTableData extends DataClass
   final DateTime createdAt;
   final DateTime updatedAt;
   final String tagsJson;
+  final String attachmentsJson;
   const CachedCredentialsTableData({
     required this.id,
     required this.type,
@@ -775,6 +802,7 @@ class CachedCredentialsTableData extends DataClass
     required this.createdAt,
     required this.updatedAt,
     required this.tagsJson,
+    required this.attachmentsJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -807,6 +835,7 @@ class CachedCredentialsTableData extends DataClass
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['tags_json'] = Variable<String>(tagsJson);
+    map['attachments_json'] = Variable<String>(attachmentsJson);
     return map;
   }
 
@@ -840,6 +869,7 @@ class CachedCredentialsTableData extends DataClass
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       tagsJson: Value(tagsJson),
+      attachmentsJson: Value(attachmentsJson),
     );
   }
 
@@ -873,6 +903,7 @@ class CachedCredentialsTableData extends DataClass
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       tagsJson: serializer.fromJson<String>(json['tagsJson']),
+      attachmentsJson: serializer.fromJson<String>(json['attachmentsJson']),
     );
   }
   @override
@@ -899,6 +930,7 @@ class CachedCredentialsTableData extends DataClass
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'tagsJson': serializer.toJson<String>(tagsJson),
+      'attachmentsJson': serializer.toJson<String>(attachmentsJson),
     };
   }
 
@@ -921,6 +953,7 @@ class CachedCredentialsTableData extends DataClass
     DateTime? createdAt,
     DateTime? updatedAt,
     String? tagsJson,
+    String? attachmentsJson,
   }) => CachedCredentialsTableData(
     id: id ?? this.id,
     type: type ?? this.type,
@@ -945,6 +978,7 @@ class CachedCredentialsTableData extends DataClass
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     tagsJson: tagsJson ?? this.tagsJson,
+    attachmentsJson: attachmentsJson ?? this.attachmentsJson,
   );
   CachedCredentialsTableData copyWithCompanion(
     CachedCredentialsTableCompanion data,
@@ -982,6 +1016,9 @@ class CachedCredentialsTableData extends DataClass
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       tagsJson: data.tagsJson.present ? data.tagsJson.value : this.tagsJson,
+      attachmentsJson: data.attachmentsJson.present
+          ? data.attachmentsJson.value
+          : this.attachmentsJson,
     );
   }
 
@@ -1005,7 +1042,8 @@ class CachedCredentialsTableData extends DataClass
           ..write('canManage: $canManage, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('tagsJson: $tagsJson')
+          ..write('tagsJson: $tagsJson, ')
+          ..write('attachmentsJson: $attachmentsJson')
           ..write(')'))
         .toString();
   }
@@ -1030,6 +1068,7 @@ class CachedCredentialsTableData extends DataClass
     createdAt,
     updatedAt,
     tagsJson,
+    attachmentsJson,
   );
   @override
   bool operator ==(Object other) =>
@@ -1052,7 +1091,8 @@ class CachedCredentialsTableData extends DataClass
           other.canManage == this.canManage &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
-          other.tagsJson == this.tagsJson);
+          other.tagsJson == this.tagsJson &&
+          other.attachmentsJson == this.attachmentsJson);
 }
 
 class CachedCredentialsTableCompanion
@@ -1075,6 +1115,7 @@ class CachedCredentialsTableCompanion
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<String> tagsJson;
+  final Value<String> attachmentsJson;
   final Value<int> rowid;
   const CachedCredentialsTableCompanion({
     this.id = const Value.absent(),
@@ -1095,6 +1136,7 @@ class CachedCredentialsTableCompanion
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.tagsJson = const Value.absent(),
+    this.attachmentsJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CachedCredentialsTableCompanion.insert({
@@ -1116,6 +1158,7 @@ class CachedCredentialsTableCompanion
     required DateTime createdAt,
     required DateTime updatedAt,
     this.tagsJson = const Value.absent(),
+    this.attachmentsJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        type = Value(type),
@@ -1145,6 +1188,7 @@ class CachedCredentialsTableCompanion
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<String>? tagsJson,
+    Expression<String>? attachmentsJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1168,6 +1212,7 @@ class CachedCredentialsTableCompanion
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (tagsJson != null) 'tags_json': tagsJson,
+      if (attachmentsJson != null) 'attachments_json': attachmentsJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1191,6 +1236,7 @@ class CachedCredentialsTableCompanion
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<String>? tagsJson,
+    Value<String>? attachmentsJson,
     Value<int>? rowid,
   }) {
     return CachedCredentialsTableCompanion(
@@ -1213,6 +1259,7 @@ class CachedCredentialsTableCompanion
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       tagsJson: tagsJson ?? this.tagsJson,
+      attachmentsJson: attachmentsJson ?? this.attachmentsJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1278,6 +1325,9 @@ class CachedCredentialsTableCompanion
     if (tagsJson.present) {
       map['tags_json'] = Variable<String>(tagsJson.value);
     }
+    if (attachmentsJson.present) {
+      map['attachments_json'] = Variable<String>(attachmentsJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1305,6 +1355,7 @@ class CachedCredentialsTableCompanion
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('tagsJson: $tagsJson, ')
+          ..write('attachmentsJson: $attachmentsJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2261,6 +2312,221 @@ class PendingMutationsTableCompanion
   }
 }
 
+class $CachedResponsesTableTable extends CachedResponsesTable
+    with TableInfo<$CachedResponsesTableTable, CachedResponsesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CachedResponsesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, body];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cached_responses';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CachedResponsesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  CachedResponsesTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CachedResponsesTableData(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+    );
+  }
+
+  @override
+  $CachedResponsesTableTable createAlias(String alias) {
+    return $CachedResponsesTableTable(attachedDatabase, alias);
+  }
+}
+
+class CachedResponsesTableData extends DataClass
+    implements Insertable<CachedResponsesTableData> {
+  final String key;
+  final String body;
+  const CachedResponsesTableData({required this.key, required this.body});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['body'] = Variable<String>(body);
+    return map;
+  }
+
+  CachedResponsesTableCompanion toCompanion(bool nullToAbsent) {
+    return CachedResponsesTableCompanion(key: Value(key), body: Value(body));
+  }
+
+  factory CachedResponsesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CachedResponsesTableData(
+      key: serializer.fromJson<String>(json['key']),
+      body: serializer.fromJson<String>(json['body']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'body': serializer.toJson<String>(body),
+    };
+  }
+
+  CachedResponsesTableData copyWith({String? key, String? body}) =>
+      CachedResponsesTableData(key: key ?? this.key, body: body ?? this.body);
+  CachedResponsesTableData copyWithCompanion(
+    CachedResponsesTableCompanion data,
+  ) {
+    return CachedResponsesTableData(
+      key: data.key.present ? data.key.value : this.key,
+      body: data.body.present ? data.body.value : this.body,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedResponsesTableData(')
+          ..write('key: $key, ')
+          ..write('body: $body')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, body);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CachedResponsesTableData &&
+          other.key == this.key &&
+          other.body == this.body);
+}
+
+class CachedResponsesTableCompanion
+    extends UpdateCompanion<CachedResponsesTableData> {
+  final Value<String> key;
+  final Value<String> body;
+  final Value<int> rowid;
+  const CachedResponsesTableCompanion({
+    this.key = const Value.absent(),
+    this.body = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CachedResponsesTableCompanion.insert({
+    required String key,
+    required String body,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       body = Value(body);
+  static Insertable<CachedResponsesTableData> custom({
+    Expression<String>? key,
+    Expression<String>? body,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (body != null) 'body': body,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CachedResponsesTableCompanion copyWith({
+    Value<String>? key,
+    Value<String>? body,
+    Value<int>? rowid,
+  }) {
+    return CachedResponsesTableCompanion(
+      key: key ?? this.key,
+      body: body ?? this.body,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CachedResponsesTableCompanion(')
+          ..write('key: $key, ')
+          ..write('body: $body, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2272,6 +2538,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $CachedCredentialGroupsTableTable(this);
   late final $PendingMutationsTableTable pendingMutationsTable =
       $PendingMutationsTableTable(this);
+  late final $CachedResponsesTableTable cachedResponsesTable =
+      $CachedResponsesTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2281,6 +2549,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedCredentialsTable,
     cachedCredentialGroupsTable,
     pendingMutationsTable,
+    cachedResponsesTable,
   ];
 }
 
@@ -2475,6 +2744,7 @@ typedef $$CachedCredentialsTableTableCreateCompanionBuilder =
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<String> tagsJson,
+      Value<String> attachmentsJson,
       Value<int> rowid,
     });
 typedef $$CachedCredentialsTableTableUpdateCompanionBuilder =
@@ -2497,6 +2767,7 @@ typedef $$CachedCredentialsTableTableUpdateCompanionBuilder =
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<String> tagsJson,
+      Value<String> attachmentsJson,
       Value<int> rowid,
     });
 
@@ -2596,6 +2867,11 @@ class $$CachedCredentialsTableTableFilterComposer
 
   ColumnFilters<String> get tagsJson => $composableBuilder(
     column: $table.tagsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get attachmentsJson => $composableBuilder(
+    column: $table.attachmentsJson,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2698,6 +2974,11 @@ class $$CachedCredentialsTableTableOrderingComposer
     column: $table.tagsJson,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get attachmentsJson => $composableBuilder(
+    column: $table.attachmentsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CachedCredentialsTableTableAnnotationComposer
@@ -2776,6 +3057,11 @@ class $$CachedCredentialsTableTableAnnotationComposer
 
   GeneratedColumn<String> get tagsJson =>
       $composableBuilder(column: $table.tagsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get attachmentsJson => $composableBuilder(
+    column: $table.attachmentsJson,
+    builder: (column) => column,
+  );
 }
 
 class $$CachedCredentialsTableTableTableManager
@@ -2842,6 +3128,7 @@ class $$CachedCredentialsTableTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<String> tagsJson = const Value.absent(),
+                Value<String> attachmentsJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedCredentialsTableCompanion(
                 id: id,
@@ -2862,6 +3149,7 @@ class $$CachedCredentialsTableTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 tagsJson: tagsJson,
+                attachmentsJson: attachmentsJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2884,6 +3172,7 @@ class $$CachedCredentialsTableTableTableManager
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<String> tagsJson = const Value.absent(),
+                Value<String> attachmentsJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedCredentialsTableCompanion.insert(
                 id: id,
@@ -2904,6 +3193,7 @@ class $$CachedCredentialsTableTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 tagsJson: tagsJson,
+                attachmentsJson: attachmentsJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -3453,6 +3743,165 @@ typedef $$PendingMutationsTableTableProcessedTableManager =
       PendingMutationsTableData,
       PrefetchHooks Function()
     >;
+typedef $$CachedResponsesTableTableCreateCompanionBuilder =
+    CachedResponsesTableCompanion Function({
+      required String key,
+      required String body,
+      Value<int> rowid,
+    });
+typedef $$CachedResponsesTableTableUpdateCompanionBuilder =
+    CachedResponsesTableCompanion Function({
+      Value<String> key,
+      Value<String> body,
+      Value<int> rowid,
+    });
+
+class $$CachedResponsesTableTableFilterComposer
+    extends Composer<_$AppDatabase, $CachedResponsesTableTable> {
+  $$CachedResponsesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CachedResponsesTableTableOrderingComposer
+    extends Composer<_$AppDatabase, $CachedResponsesTableTable> {
+  $$CachedResponsesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CachedResponsesTableTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CachedResponsesTableTable> {
+  $$CachedResponsesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+}
+
+class $$CachedResponsesTableTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CachedResponsesTableTable,
+          CachedResponsesTableData,
+          $$CachedResponsesTableTableFilterComposer,
+          $$CachedResponsesTableTableOrderingComposer,
+          $$CachedResponsesTableTableAnnotationComposer,
+          $$CachedResponsesTableTableCreateCompanionBuilder,
+          $$CachedResponsesTableTableUpdateCompanionBuilder,
+          (
+            CachedResponsesTableData,
+            BaseReferences<
+              _$AppDatabase,
+              $CachedResponsesTableTable,
+              CachedResponsesTableData
+            >,
+          ),
+          CachedResponsesTableData,
+          PrefetchHooks Function()
+        > {
+  $$CachedResponsesTableTableTableManager(
+    _$AppDatabase db,
+    $CachedResponsesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CachedResponsesTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CachedResponsesTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CachedResponsesTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CachedResponsesTableCompanion(
+                key: key,
+                body: body,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String body,
+                Value<int> rowid = const Value.absent(),
+              }) => CachedResponsesTableCompanion.insert(
+                key: key,
+                body: body,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CachedResponsesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CachedResponsesTableTable,
+      CachedResponsesTableData,
+      $$CachedResponsesTableTableFilterComposer,
+      $$CachedResponsesTableTableOrderingComposer,
+      $$CachedResponsesTableTableAnnotationComposer,
+      $$CachedResponsesTableTableCreateCompanionBuilder,
+      $$CachedResponsesTableTableUpdateCompanionBuilder,
+      (
+        CachedResponsesTableData,
+        BaseReferences<
+          _$AppDatabase,
+          $CachedResponsesTableTable,
+          CachedResponsesTableData
+        >,
+      ),
+      CachedResponsesTableData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3472,4 +3921,6 @@ class $AppDatabaseManager {
       );
   $$PendingMutationsTableTableTableManager get pendingMutationsTable =>
       $$PendingMutationsTableTableTableManager(_db, _db.pendingMutationsTable);
+  $$CachedResponsesTableTableTableManager get cachedResponsesTable =>
+      $$CachedResponsesTableTableTableManager(_db, _db.cachedResponsesTable);
 }

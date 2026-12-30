@@ -15,6 +15,7 @@ void lockNow(WidgetRef ref) {
 Future<void> logOut(WidgetRef ref) async {
   await ref.read(sessionPersistenceProvider).clear();
   await ref.read(secureVaultStorageProvider).clear();
+  await ref.read(databaseProvider).clearOfflineCopy();
   ref.invalidate(resumableSessionProvider);
   ref.read(authSessionProvider.notifier).clear();
 }
