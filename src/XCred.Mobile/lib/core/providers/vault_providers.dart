@@ -65,7 +65,7 @@ final canMaintainProvider = Provider<bool>((ref) =>
 final isAdminProvider = Provider<bool>((ref) =>
     (ref.watch(_myRoleProvider).value ?? ref.watch(authSessionProvider)?.role) == 'Admin');
 
-/// MOB-FOLD-01 — no offline cache (folders are metadata; re-fetched on every visit,
+/// MOB-FOLD-01 — re-fetched on every visit (the saved copy is used offline),
 /// matching the web app's own `loadFolders()`). Also used by the credential form's
 /// folder picker (flattened via [flattenFolders]).
 class FolderTreeNotifier extends AsyncNotifier<List<FolderNode>> {

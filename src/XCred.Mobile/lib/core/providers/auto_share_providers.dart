@@ -83,7 +83,7 @@ class AutoShare {
 
 final autoShareProvider = Provider<AutoShare>(AutoShare.new);
 
-/// Folders and credential groups shared as a whole. No offline cache, like folderTreeProvider.
+/// Folders and credential groups shared as a whole. Used offline from the saved copy, like folderTreeProvider.
 class ShareRulesNotifier extends AsyncNotifier<List<ShareRule>> {
   @override
   Future<List<ShareRule>> build() => ref.read(sharesRepositoryProvider).getRules();

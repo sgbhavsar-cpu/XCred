@@ -1,3 +1,4 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/export.dart' as pc;
 import 'package:xcred_mobile/core/auth/auth_repository.dart';
 import 'package:xcred_mobile/core/auth/auth_session.dart';
+import 'package:xcred_mobile/core/db/app_database.dart';
 import 'package:xcred_mobile/core/platform/biometric_gate.dart';
 import 'package:xcred_mobile/core/providers/core_providers.dart';
 import 'package:xcred_mobile/core/providers/saved_login_providers.dart';
@@ -76,7 +78,10 @@ Future<_Env> _env({bool biometrics = true, SavedLogin? saved}) async {
   FlutterSecureStorage.setMockInitialValues({'session.biometricEnrollAsked': 'true'});
   final gate = _FakeGate(available: biometrics);
   final auth = _FakeAuth();
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
   final container = ProviderContainer(overrides: [
+    databaseProvider.overrideWithValue(db),
     serverBaseUrlProvider.overrideWith(_ActiveUrl.new),
     biometricGateProvider.overrideWithValue(gate),
     authRepositoryProvider.overrideWithValue(auth),

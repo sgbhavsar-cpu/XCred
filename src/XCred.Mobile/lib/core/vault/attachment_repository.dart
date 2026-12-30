@@ -1,10 +1,9 @@
 import '../api/api_client.dart';
 
-/// MOB-ATT-01/02 — no offline cache: attachment content is fetched fresh on every
-/// upload/download, matching high-level-design.md §2's explicit decision not to
-/// pre-sync attachment ciphertext into the local cache. Decryption stays out of this
-/// class (needs the credential's per-record AES key, a screen-layer concern) — this
-/// only knows about the wire shape.
+/// MOB-ATT-01/02. Downloads are kept for offline use like every other read (see
+/// OfflineCacheInterceptor), still encrypted. Decryption stays out of this class (needs the
+/// credential's per-record AES key, a screen-layer concern) — this only knows about the wire
+/// shape.
 class AttachmentRepository {
   AttachmentRepository(this._api);
   final ApiClient _api;

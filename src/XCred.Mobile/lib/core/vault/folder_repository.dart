@@ -1,7 +1,7 @@
 import '../api/api_client.dart';
 import '../models/folder_tag_models.dart';
 
-/// MOB-FOLD-01 — no offline cache (folders are metadata, not ciphertext; re-fetched on
+/// MOB-FOLD-01 — used offline from the saved copy (folders are metadata; re-fetched on
 /// every screen visit, matching the web app's own `loadFolders()` pattern).
 class FolderRepository {
   FolderRepository(this._api);

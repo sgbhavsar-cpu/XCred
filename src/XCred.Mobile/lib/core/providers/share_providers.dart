@@ -18,8 +18,8 @@ final sharesRepositoryProvider = Provider<SharesRepository>((ref) {
   return SharesRepository(ref.watch(apiClientProvider));
 });
 
-/// MOB-SHARE-02's recipient picker — no offline cache (metadata, re-fetched on every
-/// visit), matching folderTreeProvider/tagListProvider's reasoning.
+/// MOB-SHARE-02's recipient picker — metadata, re-fetched on every
+/// visit, matching folderTreeProvider/tagListProvider's reasoning.
 class UsersNotifier extends AsyncNotifier<List<UserSummary>> {
   @override
   Future<List<UserSummary>> build() => ref.read(usersRepositoryProvider).getAll();

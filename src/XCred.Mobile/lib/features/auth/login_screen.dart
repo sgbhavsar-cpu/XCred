@@ -110,6 +110,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           remember, _username.text.trim(), _loginPassword.text, _masterPassword.text);
       await _handlePostLoginEnrollment(session);
       ref.invalidate(resumableSessionProvider);
+      await ref.read(databaseProvider).claimOfflineCopy(session.userId);
+      if (!mounted) return;
       ref.read(authSessionProvider.notifier).setSession(session);
     } on ApiException catch (e) {
       setState(() => _error = e.message);

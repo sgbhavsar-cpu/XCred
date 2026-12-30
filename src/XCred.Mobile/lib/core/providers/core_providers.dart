@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/api_client.dart';
+import '../api/offline_interceptors.dart';
 import '../auth/auth_repository.dart';
 import '../auth/auth_session.dart';
 import '../crypto/crypto_service.dart';
@@ -89,11 +90,8 @@ final _affectsSharing =
     RegExp(r'^/api/(credentials|folders|credential-groups|groups|share-rules)(/|$)');
 final _notSharing = RegExp(r'/(copy|attachments)(/|$)');
 
-/// Rebuilds whenever the configured server URL changes. JWT attachment for
-/// authenticated calls is added per-request by [ApiClient] callers reading
-/// [authSessionProvider] directly (kept out of the interceptor so 401s from a stale
-/// token surface as a normal [ApiException] the caller can react to, rather than
-/// triggering an implicit refresh loop before that flow is designed in a later sprint).
+/// Rebuilds whenever the configured server URL changes, but not when the token is renewed:
+/// [AuthInterceptor] reads the session on each request.
 final dioProvider = Provider<Dio>((ref) {
   final baseUrl = ref.watch(serverBaseUrlProvider).value;
   final dio = Dio(BaseOptions(
@@ -102,10 +100,9 @@ final dioProvider = Provider<Dio>((ref) {
     receiveTimeout: const Duration(seconds: 10),
     contentType: 'application/json',
   ));
-  final session = ref.watch(authSessionProvider);
-  if (session != null) {
-    dio.options.headers['Authorization'] = 'Bearer ${session.accessToken}';
-  }
+  // Order matters: an auth failure is settled before the offline copy gets a say.
+  dio.interceptors.add(AuthInterceptor(ref, dio));
+  dio.interceptors.add(OfflineCacheInterceptor(ref));
   dio.interceptors.add(InterceptorsWrapper(onResponse: (response, handler) {
     final request = response.requestOptions;
     if (request.method != 'GET' &&

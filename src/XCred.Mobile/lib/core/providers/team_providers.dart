@@ -8,7 +8,7 @@ final teamsRepositoryProvider = Provider<TeamsRepository>((ref) {
   return TeamsRepository(ref.watch(apiClientProvider));
 });
 
-/// MOB-TEAM-01 — no offline cache (metadata, re-fetched on every visit), matching
+/// MOB-TEAM-01 — metadata, re-fetched on every visit, matching
 /// folderTreeProvider/tagListProvider's reasoning.
 class TeamsNotifier extends AsyncNotifier<List<TeamSummary>> {
   @override

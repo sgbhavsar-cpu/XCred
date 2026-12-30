@@ -1,7 +1,7 @@
 import '../api/api_client.dart';
 import '../models/folder_tag_models.dart';
 
-/// MOB-TAG-01 — no offline cache, matching FolderRepository's reasoning.
+/// MOB-TAG-01 — offline handling as for FolderRepository's reasoning.
 class TagRepository {
   TagRepository(this._api);
   final ApiClient _api;

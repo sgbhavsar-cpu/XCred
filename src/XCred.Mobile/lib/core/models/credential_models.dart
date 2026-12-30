@@ -15,10 +15,8 @@ class TagRef {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'color': color};
 }
 
-/// Metadata only — the encrypted *content* is fetched on demand
-/// (high-level-design.md §2: attachments are deliberately not pre-synced into the
-/// offline cache; large, and "know it exists, fetch bytes when opened" is a better
-/// tradeoff than bloating local storage with every attachment's ciphertext).
+/// Metadata only.
+/// The file contents are downloaded separately, by OfflineSyncNotifier.
 class AttachmentMeta {
   final String id;
   final String encryptedFileName;
@@ -47,6 +45,16 @@ class AttachmentMeta {
         fileSizeBytes: json['fileSizeBytes'] as int,
         uploadedAt: DateTime.parse(json['uploadedAt'] as String),
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'encryptedFileName': encryptedFileName,
+        'fileNameIv': fileNameIv,
+        'encryptedMimeType': encryptedMimeType,
+        'mimeTypeIv': mimeTypeIv,
+        'fileSizeBytes': fileSizeBytes,
+        'uploadedAt': uploadedAt.toIso8601String(),
+      };
 }
 
 class CredentialListItem {

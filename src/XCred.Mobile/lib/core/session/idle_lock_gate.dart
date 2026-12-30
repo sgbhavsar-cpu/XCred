@@ -43,7 +43,8 @@ class _IdleLockGateState extends ConsumerState<IdleLockGate> {
     // Rebuilding the timer whenever the session appears/disappears (login, unlock,
     // lock, logout) — not just on pointer activity — keeps it correctly armed/disarmed
     // without a stray timer surviving past logout.
-    ref.listen(authSessionProvider, (_, _) => _resetTimer());
+    // Only lock/unlock: a renewed token makes a new session object and must not count as activity.
+    ref.listen(authSessionProvider.select((s) => s?.privateKey), (_, _) => _resetTimer());
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _resetTimer(),
