@@ -3,6 +3,7 @@ import { X, Eye, EyeOff, AlertTriangle, KeyRound } from 'lucide-react';
 import api from '@/api/client';
 import { deriveKey, decryptPrivateKey, decryptKeyWithPrivateKey, encryptKeyWithPublicKey } from '@/lib/crypto';
 import { apiErrorMessage } from '@/lib/apiError';
+import { rewrapMatrixKeys } from '@/lib/matrix';
 
 // A restore whose backup file carries the exporting account's own crypto material (salt +
 // RSA keypair) — present on every backup exported since VaultBackup v1.1. This is what makes
@@ -80,6 +81,8 @@ export default function RestoreAccountKeysModal({ backup, currentPrivateKey, onC
         }
       }
 
+      const reWrappedMatrices = currentPrivateKey ? await rewrapMatrixKeys(currentPrivateKey, backup.publicKey) : [];
+
       setStep('saving');
       await api.post('/auth/change-master-key', {
         newPublicKey: backup.publicKey,
@@ -87,6 +90,7 @@ export default function RestoreAccountKeysModal({ backup, currentPrivateKey, onC
         newPrivateKeyIv: backup.privateKeyIv,
         newKeyDerivationSalt: backup.keyDerivationSalt,
         reEncryptedCredentials,
+        reWrappedMatrices,
       });
 
       onVerified(symmetricKey, backupPrivateKey, reEncryptedCredentials.length);

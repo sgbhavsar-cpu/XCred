@@ -58,6 +58,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
         var attachments = await db.CredentialAttachments.AsNoTracking().ToListAsync();
         var sharedCredentials = await db.SharedCredentials.AsNoTracking().ToListAsync();
         var shareRules = await db.ShareRules.AsNoTracking().ToListAsync();
+        var matrices = await db.Matrices.AsNoTracking().ToListAsync();
         var auditLogs = await db.AuditLogs.AsNoTracking().ToListAsync();
         // RefreshTokens deliberately excluded — stale/security-sensitive session state,
         // not meaningful to carry into a restored instance.
@@ -78,6 +79,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
                 CredentialTags = credentialTags.Count,
                 CredentialAttachments = attachments.Count,
                 SharedCredentials = sharedCredentials.Count,
+                Matrices = matrices.Count,
                 AuditLogs = auditLogs.Count,
             },
         };
@@ -98,6 +100,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             WriteEntry(zip, "credentialAttachments.json", attachments);
             WriteEntry(zip, "sharedCredentials.json", sharedCredentials);
             WriteEntry(zip, "shareRules.json", shareRules);
+            WriteEntry(zip, "matrices.json", matrices);
             WriteEntry(zip, "auditLogs.json", auditLogs);
         }
 
@@ -136,6 +139,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
         List<CredentialAttachment> attachments;
         List<SharedCredential> sharedCredentials;
         List<ShareRule> shareRules;
+        List<Matrix> matrices;
         List<AuditLog> auditLogs;
         try
         {
@@ -152,6 +156,8 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             sharedCredentials = ReadEntry<SharedCredential>(zip, "sharedCredentials.json");
             // Backups taken before folder sharing don't have this file.
             shareRules = zip.GetEntry("shareRules.json") == null ? [] : ReadEntry<ShareRule>(zip, "shareRules.json");
+            // Backups taken before matrices don't have this file.
+            matrices = zip.GetEntry("matrices.json") == null ? [] : ReadEntry<Matrix>(zip, "matrices.json");
             auditLogs = ReadEntry<AuditLog>(zip, "auditLogs.json");
         }
         catch (Exception ex)
@@ -170,6 +176,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
                 // credential left over from the prior instance doesn't survive the wipe.
                 db.AuditLogs.RemoveRange(await db.AuditLogs.ToListAsync());
                 db.ShareRules.RemoveRange(await db.ShareRules.ToListAsync());
+                db.Matrices.RemoveRange(await db.Matrices.ToListAsync());
                 db.SharedCredentials.RemoveRange(await db.SharedCredentials.ToListAsync());
                 db.CredentialAttachments.RemoveRange(await db.CredentialAttachments.ToListAsync());
                 db.CredentialTags.RemoveRange(await db.CredentialTags.ToListAsync());
@@ -201,6 +208,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             db.CredentialAttachments.AddRange(attachments); await db.SaveChangesAsync();
             db.SharedCredentials.AddRange(sharedCredentials); await db.SaveChangesAsync();
             db.ShareRules.AddRange(shareRules); await db.SaveChangesAsync();
+            db.Matrices.AddRange(matrices); await db.SaveChangesAsync();
             db.AuditLogs.AddRange(auditLogs); await db.SaveChangesAsync();
 
             await transaction.CommitAsync();
@@ -235,6 +243,7 @@ public class SystemBackupController(AppDbContext db, IAuditService audit) : Cont
             CredentialTags = credentialTags.Count,
             CredentialAttachments = attachments.Count,
             SharedCredentials = sharedCredentials.Count,
+            Matrices = matrices.Count,
             AuditLogs = auditLogs.Count,
         }));
     }
@@ -282,5 +291,6 @@ public class SystemBackupSummaryDto
     public int CredentialTags { get; set; }
     public int CredentialAttachments { get; set; }
     public int SharedCredentials { get; set; }
+    public int Matrices { get; set; }
     public int AuditLogs { get; set; }
 }

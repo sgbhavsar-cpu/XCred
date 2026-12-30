@@ -52,6 +52,8 @@ public class BackupController(AppDbContext db, IAuditService audit, VaultAccessS
             .Where(t => t.OwnerId == userId)
             .ToListAsync();
 
+        var matrices = await db.Matrices.AsNoTracking().Where(m => m.OwnerId == userId).ToListAsync();
+
         var backup = new VaultBackup
         {
             // Restoring this backup onto a fresh registration (a different account, even with
@@ -92,6 +94,12 @@ public class BackupController(AppDbContext db, IAuditService audit, VaultAccessS
                     DataIv = a.DataIv,
                     FileSizeBytes = a.FileSizeBytes
                 }).ToList()
+            }).ToList(),
+            Matrices = matrices.Select(m => new BackupMatrix
+            {
+                EncryptedData = m.EncryptedData,
+                DataIv = m.DataIv,
+                EncryptedKey = m.EncryptedKey
             }).ToList(),
             Folders = folders.Select(f => new BackupFolder
             {
@@ -135,6 +143,9 @@ public class BackupController(AppDbContext db, IAuditService audit, VaultAccessS
         var userId = GetUserId();
         var created = 0;
         var skipped = 0;
+        // Backup id -> id in this vault. Matrices refer to credentials by id inside their encrypted
+        // data, so the browser needs this to re-point them (the server cannot).
+        var credentialIdMap = new Dictionary<Guid, Guid>();
 
         // Restore tags first (credentials reference them)
         var tagIdMap = new Dictionary<Guid, Guid>();
@@ -194,9 +205,11 @@ public class BackupController(AppDbContext db, IAuditService audit, VaultAccessS
         foreach (var bc in backup.Credentials)
         {
             // Skip duplicates (same encrypted data already exists)
-            var exists = await db.Credentials.AnyAsync(c =>
-                c.OwnerId == userId && c.EncryptedData == bc.EncryptedData);
-            if (exists) { skipped++; continue; }
+            var existingId = await db.Credentials
+                .Where(c => c.OwnerId == userId && c.EncryptedData == bc.EncryptedData)
+                .Select(c => (Guid?)c.Id)
+                .FirstOrDefaultAsync();
+            if (existingId.HasValue) { credentialIdMap[bc.Id] = existingId.Value; skipped++; continue; }
 
             Guid? mappedFolderId = bc.FolderId.HasValue && folderIdMap.TryGetValue(bc.FolderId.Value, out var fid)
                 ? fid : null;
@@ -222,6 +235,7 @@ public class BackupController(AppDbContext db, IAuditService audit, VaultAccessS
             }
 
             db.Credentials.Add(cred);
+            credentialIdMap[bc.Id] = cred.Id;
 
             foreach (var ba in bc.Attachments)
             {
@@ -251,7 +265,8 @@ public class BackupController(AppDbContext db, IAuditService audit, VaultAccessS
             CredentialsRestored = created,
             CredentialsSkipped = skipped,
             TagsRestored = tagIdMap.Count,
-            FoldersRestored = folderIdMap.Count
+            FoldersRestored = folderIdMap.Count,
+            CredentialIdMap = credentialIdMap
         }));
     }
 
@@ -269,6 +284,8 @@ public class VaultBackup
     public List<BackupCredential> Credentials { get; set; } = [];
     public List<BackupFolder> Folders { get; set; } = [];
     public List<BackupTag> Tags { get; set; } = [];
+    /// Restored by the web app (not by this controller), after it has re-pointed their credential ids.
+    public List<BackupMatrix> Matrices { get; set; } = [];
 
     // Account crypto material — optional (absent on backups exported before v1.1, and on
     // Restore's [FromBody] side these are simply never read by the restore-credentials logic
@@ -314,6 +331,13 @@ public class BackupFolder
     public bool IsPrivate { get; set; }
 }
 
+public class BackupMatrix
+{
+    public string EncryptedData { get; set; } = string.Empty;
+    public string DataIv { get; set; } = string.Empty;
+    public string EncryptedKey { get; set; } = string.Empty;
+}
+
 public class BackupTag
 {
     public Guid Id { get; set; }
@@ -327,4 +351,5 @@ public class RestoreResultDto
     public int CredentialsSkipped { get; set; }
     public int TagsRestored { get; set; }
     public int FoldersRestored { get; set; }
+    public Dictionary<Guid, Guid> CredentialIdMap { get; set; } = [];
 }

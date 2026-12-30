@@ -8,8 +8,17 @@ public class ChangeMasterKeyRequest
     public string NewKeyDerivationSalt { get; set; } = string.Empty;
     public string NewPublicKey { get; set; } = string.Empty;
 
+    public List<ReWrappedMatrix> ReWrappedMatrices { get; set; } = [];
+
     // All re-encrypted credentials
     public List<ReEncryptedCredential> ReEncryptedCredentials { get; set; } = [];
+}
+
+/// A matrix key re-wrapped under the new public key. The matrix data itself is unchanged.
+public class ReWrappedMatrix
+{
+    public Guid MatrixId { get; set; }
+    public string EncryptedKey { get; set; } = string.Empty;
 }
 
 public class ReEncryptedCredential
